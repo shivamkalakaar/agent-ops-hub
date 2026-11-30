@@ -881,3 +881,55 @@ def test_plain_cap_ignores_terms_not_in_the_post_and_an_empty_list():
     already = [{"kind": "plain", "quote": "Lean code", "problem": "jargon", "fix": "say what Lean is"}]
     _, fixes, _ = cap_plain(scores, already, ["Lean"], "He released only Lean code.")
     assert fixes == already  # no duplicate fix for a term the editor already flagged
+
+
+def test_score_edit_scores_both_versions_side_by_side_and_keeps_the_agent_scores():
+    from core.db import connect
+    assert cli.run("collect") == 0 and cli.run("draft") == 0
+    edit = GOOD_POST.replace("I had to read that twice.", "That's a tenth of last year's price.")
+    with connect() as db:
+        d = db.one("select * from drafts")
+        db.execute("update drafts set edited_post_md=%s where id=%s", (edit, d["id"]))
+        before = dict(d["judge_scores"])
+    seen = []
+    llm.FAKE_RESPONSES["editor"] = lambda m: (seen.append(m[-1].content), json.dumps(
+        {"scores": dict.fromkeys(["take", "voice"], 5 if "tenth" in m[-1].content else 3), "fixes": []}))[1]
+    llm.FAKE_RESPONSES["fact_checker"] = lambda m: json.dumps({"claims": [{"claim": "costs $0.20", "verdict": "supported"}]})
+    llm.FAKE_RESPONSES["writer"] = lambda m: (_ for _ in ()).throw(AssertionError("scoring never rewrites"))
+    assert cli.score_edit_main(d["id"]) == 0
+    with connect() as db:
+        row = db.one("select * from drafts where id=%s", (d["id"],))
+        js = dict(row["judge_scores"])
+    check = js.pop("edit_check")
+    assert js == before and row["post_md"] == d["post_md"] and row["status"] == "pending"
+    assert check["text"] == edit and check["agent"]["scores"] == {"take": 3, "voice": 3} and check["edit"]["scores"] == {"take": 5, "voice": 5}
+    assert check["edit"]["overall"] > check["agent"]["overall"] and check["edit"]["unsupported"] == []
+    assert len(seen) == 2 and all("Lab Blog" in s for s in seen)  # same sources for both versions
+
+
+def test_score_edit_without_an_edit_says_so():
+    from core.db import connect
+    assert cli.run("collect") == 0 and cli.run("draft") == 0
+    with connect() as db:
+        d = db.one("select * from drafts")
+    assert cli.score_edit_main(d["id"]) == 0
+    with connect() as db:
+        check = db.one("select judge_scores from drafts")["judge_scores"]["edit_check"]
+    assert check["error"] == "no edits to score yet" and "agent" not in check
+
+
+def test_score_edit_on_an_approved_draft_does_not_compare_it_with_itself():
+    from core.db import connect
+    assert cli.run("collect") == 0 and cli.run("draft") == 0
+    edit = GOOD_POST.replace("I had to read that twice.", "That's a tenth of last year's price.")
+    with connect() as db:
+        d = db.one("select * from drafts")
+        db.execute("update drafts set edited_post_md=%s, status='approved', approved_at=%s where id=%s", (edit, datetime.now(timezone.utc).isoformat(), d["id"]))
+        assert db.approved_posts(3) == [edit] and db.approved_posts(3, exclude=d["id"]) == []
+        assert db.voice_examples(exclude=d["id"]) == []
+    llm.FAKE_RESPONSES["editor"] = lambda m: json.dumps({"scores": {"take": 4, "voice": 4}, "fixes": []})
+    llm.FAKE_RESPONSES["fact_checker"] = lambda m: json.dumps({"claims": []})
+    assert cli.score_edit_main(d["id"]) == 0
+    with connect() as db:
+        check = db.one("select judge_scores from drafts")["judge_scores"]["edit_check"]
+    assert not any("recent post" in v for v in check["edit"]["violations"]), check["edit"]["violations"]
