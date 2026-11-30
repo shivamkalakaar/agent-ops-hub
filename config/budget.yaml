@@ -2,7 +2,7 @@
 # Also set a matching credit limit on the OpenRouter key itself (openrouter.ai/settings/keys).
 # Raised from $0.50/$3 for the Substack newsroom (2 posts/week with generated images, ~$0.25/post).
 daily_cap_usd: 3.00   # a newsroom post (~$0.45) plus PR evals (~$0.65) on the same day fits, with room for a retry
-monthly_cap_usd: 10.00   # weekday LinkedIn (~$1) + 2 illustrated Substack posts a week (~$4) + PR evals, with headroom
+monthly_cap_usd: 10.00   # 3 LinkedIn posts a week (~$0.60) + 2 illustrated Substack posts a week (~$4) + PR evals, with headroom
 # One-off overrides (UTC). Without an entry the standing cap applies, so both reset on their own.
 # Oct 2026: launch month, with evals on every PR and again after each merge for the multi-agent rollout.
 monthly_cap_overrides: { "2026-10": 20.00 }   # OpenRouter key limit raised to $20 on Oct 26

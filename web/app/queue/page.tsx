@@ -9,6 +9,10 @@ import { SignIn, useSession } from "@/components/auth";
 import { SubstackQueue } from "@/components/SubstackQueue";
 import { RejectButton, TakeBox, type Feedback } from "@/components/Feedback";
 import { EditScore, type EditCheck } from "@/components/EditScore";
+import { PER_WEEK, PLAN, nextSlots, postedAt, slotLabel, slotText, spacingWarning } from "@/lib/cadence";
+
+type Posted = Pick<Draft, "id" | "linkedin_url" | "published_at" | "approved_at">;
+type Timing = { slot?: Date; warning: string | null; now: Date };
 const COMPOSER = "https://www.linkedin.com/feed/?shareActive=true";
 const POST_URL = /^https:\/\/(www\.)?linkedin\.com\/(feed\/update|posts)\/\S+$/;
 
@@ -20,6 +24,7 @@ export default function Queue() {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [msg, setMsg] = useState("");
   const [li, setLi] = useState<{ connected: boolean; name?: string; daysLeft?: number } | null>(null);
+  const [approved, setApproved] = useState<Posted[]>([]);  // for spacing: recent posts and approved ones still to post
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("tab") === "substack") setTab("substack");
@@ -30,9 +35,14 @@ export default function Queue() {
   };
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from("drafts").select("*").order("created_at", { ascending: false }).limit(10);
+    const [{ data, error }, recent] = await Promise.all([
+      supabase.from("drafts").select("*").order("created_at", { ascending: false }).limit(10),
+      supabase.from("drafts").select("id, linkedin_url, published_at, approved_at").eq("status", "approved")
+        .order("approved_at", { ascending: false }).limit(30),
+    ]);
     if (error) setMsg(error.message);
     setDrafts((data ?? []) as Draft[]);
+    setApproved((recent.data ?? []) as Posted[]);
   }, []);
   useEffect(() => { if (session) load(); }, [session, load]);
   useEffect(() => {
@@ -48,6 +58,15 @@ export default function Queue() {
 
   if (!configured) return <NotConfigured />;
   if (!session) return <SignIn />;
+
+  // Spacing: each approved post still waiting to go out gets its own slot, oldest approval first.
+  const now = new Date();
+  const posted = approved.map(postedAt).filter((t): t is Date => t !== null);
+  const waiting = approved.filter((d) => !d.linkedin_url && !d.published_at)
+    .sort((a, b) => (a.approved_at ?? "").localeCompare(b.approved_at ?? ""));
+  const slots = nextSlots(posted, now, Math.max(1, waiting.length));
+  const slotFor = Object.fromEntries(waiting.map((d, i) => [d.id, slots[i]]));
+  const warning = spacingWarning(posted, now);
 
   const regenerate = async () => {
     setMsg("Starting the LinkedIn workflow…");
@@ -98,16 +117,19 @@ export default function Queue() {
           </button>
         </div>
       )}
+      {tab === "linkedin" && <Cadence posted={posted} next={slots[0]} warning={warning} now={now} />}
       {msg && <p className="text-sm text-ink-2">{msg}</p>}
-      {tab === "linkedin" && drafts.length === 0 && <Card><p className="text-ink-2">No drafts yet. A new one arrives every morning (skipped while 2 are waiting).</p></Card>}
+      {tab === "linkedin" && drafts.length === 0 && <Card><p className="text-ink-2">No drafts yet. New ones arrive Sun, Tue and Thu mornings (skipped while 2 are waiting).</p></Card>}
       {tab === "linkedin" && drafts.map((d) => <DraftCard key={d.id} draft={d} onChange={load} token={session.access_token} canPublish={!!li?.connected}
-        nextSeries={Math.max(0, ...drafts.map((x) => x.series_no ?? 0)) + 1} onExpand={expand} />)}
+        nextSeries={Math.max(0, ...drafts.map((x) => x.series_no ?? 0)) + 1} onExpand={expand}
+        timing={{ slot: slotFor[d.id] ?? slots[0], warning, now }} />)}
     </div>
   );
 }
 
-function DraftCard({ draft, onChange, token, canPublish, nextSeries, onExpand }:
-  { draft: Draft; onChange: () => void; token: string; canPublish: boolean; nextSeries: number; onExpand: (id: string) => void }) {
+function DraftCard({ draft, onChange, token, canPublish, nextSeries, onExpand, timing }:
+  { draft: Draft; onChange: () => void; token: string; canPublish: boolean; nextSeries: number; onExpand: (id: string) => void; timing: Timing }) {
+  const postNow = !!timing.slot && slotText(timing.slot, timing.now) === "now";
   const [pubMsg, setPubMsg] = useState("");
   const [text, setText] = useState(draft.edited_post_md ?? draft.post_md);
   const [preview, setPreview] = useState(false);
@@ -181,7 +203,8 @@ function DraftCard({ draft, onChange, token, canPublish, nextSeries, onExpand }:
     navigator.clipboard.writeText(withSeries(text, nextSeries)).catch(() => {});  // start the copy inside the click
     window.open(COMPOSER, "_blank", "noopener");
     setHandedOff(true);
-    setPubMsg(`Copied, with ${SERIES} #${nextSeries} on the last line. In LinkedIn: paste (⌘V), edit if you like, then use the clock icon to schedule it.`);
+    const when = postNow || !timing.slot ? "post it, or use the clock icon to schedule it" : `use the clock icon to schedule it for ${slotLabel(timing.slot)}`;
+    setPubMsg(`Copied, with ${SERIES} #${nextSeries} on the last line. In LinkedIn: paste (⌘V), edit if you like, then ${when}.`);
   };
 
   /** Record a post that went out through LinkedIn, so the queue shows it live and the agent learns from the final text. */
@@ -199,7 +222,9 @@ function DraftCard({ draft, onChange, token, canPublish, nextSeries, onExpand }:
   };
 
   const publish = async () => {
-    if (!window.confirm("Publish this post to your LinkedIn profile now? It will be public. Weekday mornings usually reach more people, and editing it after it's live may cost reach.")) return;
+    const hold = timing.warning ? `${timing.warning}${timing.slot ? ` A better time: ${slotLabel(timing.slot)}.` : ""}\n\n`
+      : !postNow && timing.slot ? `Posts reach more people on ${PLAN}. Next good time: ${slotLabel(timing.slot)}.\n\n` : "";
+    if (!window.confirm(`${hold}Publish this post to your LinkedIn profile now? It will be public, and editing it after it's live may cost reach.`)) return;
     setBusy(true);
     setPubMsg("Publishing…");
     const res = await fetch("/api/linkedin/publish", {
@@ -282,6 +307,13 @@ function DraftCard({ draft, onChange, token, canPublish, nextSeries, onExpand }:
               </>
             )}
             {pubMsg && <span className="self-center text-sm text-ink-2">{pubMsg}</span>}
+            {draft.status === "approved" && !draft.linkedin_url && timing.slot && (
+              <p className="w-full text-sm text-ink-2">
+                {timing.warning && <><b className="text-ink">Hold off:</b> {timing.warning} </>}
+                {postNow ? <><b className="text-ink">Good time to post now.</b> It&apos;s a posting morning.</>
+                  : <>Best time for this one: <b className="text-ink">{slotLabel(timing.slot)}</b>. Use the clock icon in LinkedIn to schedule it.</>}
+              </p>
+            )}
             {draft.status === "approved" && !draft.linkedin_url && (
               <details open={handedOff} className="w-full rounded-lg border border-line p-3 text-sm">
                 <summary className="cursor-pointer text-ink-2">Posted it from LinkedIn? Add the link once it&apos;s live</summary>
@@ -360,6 +392,22 @@ function Performance({ draft, onChange }: { draft: Draft; onChange: () => void }
           className={`rounded-full border px-3 py-1 ${current === value ? "border-ink bg-ink text-bg" : "border-line hover:border-ink"}`}>{label}</button>
       ))}
       {current === "well" && <span className="text-xs text-muted">The writer now uses this post as a reference.</span>}
+    </div>
+  );
+}
+
+/** The posting plan at a glance: when the last post went out, how many this week, and the next good time. */
+function Cadence({ posted, next, warning, now }: { posted: Date[]; next?: Date; warning: string | null; now: Date }) {
+  const last = posted.length ? new Date(Math.max(...posted.map((t) => t.getTime()))) : null;
+  const days = last ? Math.floor((now.getTime() - last.getTime()) / 86_400_000) : null;
+  const ago = days === null ? "no posts yet" : days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+  const thisWeek = posted.filter((t) => now.getTime() - t.getTime() < 7 * 86_400_000).length;
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg border border-line px-4 py-2 text-sm">
+      <span><b>Posting plan:</b> {PLAN}, {PER_WEEK} a week</span>
+      <span className="text-ink-2">Last post {ago} · {thisWeek} in the last 7 days</span>
+      {next && <span className="text-ink-2">Next good time: <b className="text-ink">{slotText(next, now)}</b></span>}
+      {warning && <span className="w-full text-ink"><b>Hold off:</b> {warning}</span>}
     </div>
   );
 }

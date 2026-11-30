@@ -16,7 +16,7 @@ type AgentId = "market_intel" | "substack";
 const AGENTS: { agent: AgentId; name: string; workflow: string; action: string; blurb: string; input: { title: string; sub: string };
   drafts: string }[] = [
   { agent: "market_intel", name: "LinkedIn agent", workflow: "weekly.yml", action: "Write a draft now", drafts: "drafts",
-    blurb: "Weekdays at 8 am PT it writes one short post from your AI Stack Brief and RSS stories. It skips the day while 2 drafts are waiting for you.",
+    blurb: "Sun, Tue and Thu mornings it writes one short post from your AI Stack Brief and RSS stories, ready for a Mon, Wed or Fri morning. It skips while 2 drafts are waiting for you.",
     input: { title: "Stories", sub: "AI Stack Brief and RSS, scored each morning" } },
   { agent: "substack", name: "Substack agent", workflow: "substack.yml", action: "Write a post now", drafts: "substack_drafts",
     blurb: "Wednesdays and Saturdays it writes one 800–1,200 word post with images, from the week's stories and your published LinkedIn posts.",

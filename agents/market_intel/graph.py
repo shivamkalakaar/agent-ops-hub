@@ -1,7 +1,7 @@
 """LinkedIn agent: two LangGraph workflows.
 
 collect (daily):  fetch → dedupe → score → store
-draft (weekdays): a coordinator and six specialists (core/orchestrator.py, agents/market_intel/supervisor.py):
+draft (Sun/Tue/Thu): a coordinator and six specialists (core/orchestrator.py, agents/market_intel/supervisor.py):
                   load_items → coordinator ⇄ {scout, researcher, writer, editor, fact_checker, final_check}
                   → finish (pending approval). Every decision and turn is a row in agent_steps: the live timeline.
 """

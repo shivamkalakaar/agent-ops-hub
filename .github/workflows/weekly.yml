@@ -1,7 +1,11 @@
-name: linkedin draft (daily)   # file name kept: the dashboard dispatches weekly.yml
+name: linkedin draft (Sun/Tue/Thu)   # file name kept: the dashboard dispatches weekly.yml
 on:
   schedule:
-    - cron: "0 15 * * *"   # every day 08:00 PT (PDT); the AI Stack Brief lands ~07:30 PT
+    # Three posts a week: draft Sun, Tue and Thu so each is ready the evening before a Mon/Wed/Fri 8:30 AM PT post
+    # (web/lib/cadence.ts). 16:00 UTC is 08:00 PST / 09:00 PDT, after the AI Stack Brief lands (~07:30 PT).
+    - cron: "0 16 * * 0,2,4"
+    # The other days only collect, so the story pool stays fresh for the Substack agent.
+    - cron: "0 16 * * 1,3,5,6"
   workflow_dispatch:
     inputs:
       revise_draft_id: { description: "Rewrite this saved draft around the owner's take (from the queue)", required: false, default: "" }
@@ -27,7 +31,7 @@ jobs:
       - if: inputs.score_draft_id == ''
         run: uv run python -m agents.market_intel collect   # scores stories pushed from that morning's brief
       # a scheduled run skips when 2 drafts are already waiting; "Generate a new draft" in the queue always drafts
-      - if: inputs.revise_draft_id == '' && inputs.score_draft_id == ''
+      - if: inputs.revise_draft_id == '' && inputs.score_draft_id == '' && github.event.schedule != '0 16 * * 1,3,5,6'
         run: uv run python -m agents.market_intel draft ${{ github.event_name == 'schedule' && '--skip-if-pending 2' || '' }}
       - if: inputs.revise_draft_id != ''
         run: uv run python -m agents.market_intel draft --redraft "$DRAFT_ID"
