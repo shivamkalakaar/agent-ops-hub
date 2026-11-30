@@ -37,6 +37,8 @@ const STATUS: Record<string, { icon: string; cls: string; label: string }> = {
   rejected: { icon: "✕", cls: "text-ink-2", label: "Rejected" },
   published: { icon: "●", cls: "text-ink font-semibold", label: "Published" },
   skipped: { icon: "–", cls: "text-muted", label: "Skipped" },
+  drafting: { icon: "◐", cls: "text-ink", label: "Drafting from your notes" },
+  notes_failed: { icon: "✕", cls: "text-ink font-semibold", label: "Couldn't draft" },
 };
 
 export function Status({ status }: { status: string }) {

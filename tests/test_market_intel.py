@@ -825,8 +825,9 @@ def test_scout_rotates_post_structures_and_the_writer_gets_the_chosen_one():
 
 def test_seven_structures_parse_with_their_own_length_and_ending():
     from agents.market_intel import specialists
-    assert specialists.FORMATS == ["measurement_trap", "story", "contrarian", "explainer", "connect_the_dots",
-                                   "single_number", "open_question"]
+    assert specialists.NEWS_FORMATS == ["measurement_trap", "story", "contrarian", "explainer", "connect_the_dots",
+                                        "single_number", "open_question"]
+    assert specialists.FORMATS == specialists.NEWS_FORMATS + ["build_log"]  # the build log is for the owner's notes only
     for name in specialists.FORMATS:
         section = specialists.format_line(name)
         assert section.startswith(name + "\n") and all(k in section for k in ("When:", "Opening:", "Flow:", "Ending:", "Length:"))
@@ -835,11 +836,12 @@ def test_seven_structures_parse_with_their_own_length_and_ending():
 
 
 def test_least_recent_structure_skips_the_recent_ones_and_falls_back_to_the_oldest():
-    from agents.market_intel.specialists import FORMATS, least_recent_format
-    assert least_recent_format([]) == FORMATS[0]
+    from agents.market_intel.specialists import NEWS_FORMATS, least_recent_format
+    assert least_recent_format([]) == NEWS_FORMATS[0]
     assert least_recent_format(["measurement_trap"]) == "story"
-    everything_newest_first = list(reversed(FORMATS))
-    assert least_recent_format(everything_newest_first) == FORMATS[0]  # used longest ago
+    everything_newest_first = list(reversed(NEWS_FORMATS))
+    assert least_recent_format(everything_newest_first) == NEWS_FORMATS[0]  # used longest ago
+    assert "build_log" not in {least_recent_format(NEWS_FORMATS[:k]) for k in range(len(NEWS_FORMATS) + 1)}
 
 
 def test_editor_is_told_which_structure_the_post_follows(monkeypatch):
@@ -980,3 +982,92 @@ def test_score_edit_on_an_approved_draft_does_not_compare_it_with_itself():
     with connect() as db:
         check = db.one("select judge_scores from drafts")["judge_scores"]["edit_check"]
     assert not any("recent post" in v for v in check["edit"]["violations"]), check["edit"]["violations"]
+
+
+NOTES = ("I ran four open-weight models through my Agent Studio harness on the same 30 tasks. Nemotron 3 Super failed "
+         "every tool call because its provider treats <tool_call> as a special token. After the parser also accepted "
+         "<call>, it solved 29 of 30. Gemma 4 31B also solved 29 of 30, for $0.039 in total.")
+
+
+def _notes_row(db, notes: str = NOTES, take: str | None = None, link: str | None = None) -> str:
+    """What the queue's notes box saves: a 'drafting' row whose source is the owner's notes."""
+    from core.db import new_id
+    did = new_id()
+    sources = [{"url": f"notes:{did}", "title": "Shivam's notes", "source": "Shivam's own notes", "origin": "notes",
+                "summary": notes[:400], "body": notes}]
+    if link:
+        sources.append({"url": link, "title": "Results page", "source": "Shivam's results page", "origin": "notes_link"})
+    db.execute("insert into drafts (id, week, angle, post_md, onepager_html, sources, judge_scores, revisions, status, created_at,"
+               " my_take) values (%s,%s,%s,'','',%s,%s,0,'drafting',%s,%s)",
+               (did, f"{NOW[:10]}-notes-ab12", db.json({"angle": "From my notes", "notes": True}), db.json(sources),
+                db.json({}), datetime.now(timezone.utc).isoformat(), take))
+    return did
+
+
+def test_notes_become_a_build_log_post_in_place_without_fetching_them(monkeypatch):
+    from core.db import connect
+    with connect() as db:
+        did = _notes_row(db, take="The harness decided more than the model did.", link="https://example.com/results")
+    fetched, writes, scouts = [], [], []
+    monkeypatch.setattr(graph, "fetch_article", lambda url: (fetched.append(url), "Gemma 4 31B: 29 of 30, $0.039 total.")[1])
+    llm.FAKE_RESPONSES["writer"] = lambda m: (writes.append(m[-1].content), GOOD_POST)[1]
+    scout = llm.FAKE_RESPONSES["scout"]
+    llm.FAKE_RESPONSES["scout"] = lambda m: (scouts.append(m[-1].content), scout(m))[1]
+    assert cli.run("draft", notes=did) == 0
+    with connect() as db:
+        rows = db.all("select * from drafts")
+    assert len(rows) == 1 and rows[0]["id"] == did and rows[0]["status"] == "pending" and rows[0]["post_md"]
+    assert rows[0]["angle"]["format"] == "build_log" and rows[0]["angle"]["take"] == "The harness decided more than the model did."
+    saved = {s["origin"]: s for s in rows[0]["sources"]}
+    assert saved["notes"]["body"] == NOTES and "body" not in saved["notes_link"]  # notes kept for a later rewrite
+    assert fetched == ["https://example.com/results"]  # the results page is read; the notes already carry their text
+    assert "Every candidate uses the build_log structure" in scouts[0] and "own notes" in scouts[0]
+    assert "# His notes\n" + NOTES in writes[0] and "only for what the notes say" in writes[0]
+
+
+def test_a_rewrite_of_a_notes_post_stays_a_notes_post():
+    from core.db import connect
+    with connect() as db:
+        did = _notes_row(db)
+    assert cli.run("draft", notes=did) == 0
+    state = cli.redraft_state(did)
+    assert state["notes"] and state["force_format"] == "build_log"
+    assert state["items"][0]["body"] == NOTES and state["items"][0]["summary"] == NOTES[:400]
+
+
+def test_a_notes_run_that_writes_nothing_is_marked_failed():
+    from core.db import connect
+    with connect() as db:
+        did = _notes_row(db)
+    llm.FAKE_RESPONSES["writer"] = lambda m: (_ for _ in ()).throw(RuntimeError("provider down"))
+    with pytest.raises(ValueError, match="no usable draft"):  # the writer's failure, as the run reports it
+        cli.run("draft", notes=did)
+    with connect() as db:
+        assert db.one("select status from drafts where id=%s", (did,))["status"] == "notes_failed"
+
+
+def test_a_news_story_never_gets_the_first_person_build_log():
+    from core.db import connect
+    llm.FAKE_RESPONSES["scout"] = lambda m: json.dumps({"candidates": [{"item_ids": [0], "angle": "open models win on cost",
+                                                                        "format": "build_log", "kind": "claim"}], "pick": 0})
+    assert cli.run("collect") == 0 and cli.run("draft") == 0
+    with connect() as db:
+        fmt = db.one("select angle from drafts")["angle"]["format"]
+    assert fmt != "build_log" and fmt in __import__("agents.market_intel.specialists", fromlist=["x"]).NEWS_FORMATS
+
+
+def test_own_words_may_be_reused_but_a_sources_words_may_not():
+    sentence = "The harness now runs the same tool call once instead of failing the whole turn for the agent."
+    flagged = [v for v in graph.guardrail_violations(sentence, set(), sentence) if "copies a source" in v]
+    assert flagged
+    assert not [v for v in graph.guardrail_violations(sentence, set(), sentence, copy_text="") if "copies a source" in v]
+
+
+def test_sources_that_carry_their_text_are_not_fetched():
+    from core import drafting
+    calls = []
+    out = drafting.read_sources([{"url": "notes:x", "title": "t", "source": "s", "body": "my own notes"},
+                                 {"url": "https://example.com/p", "title": "t", "source": "s"}],
+                                fetch=lambda u: (calls.append(u), "page text")[1])
+    assert calls == ["https://example.com/p"] and out[0]["body"] == "my own notes" and out[1]["body"] == "page text"
+

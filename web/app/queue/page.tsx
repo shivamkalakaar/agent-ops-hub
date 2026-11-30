@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
 import type { Draft } from "@/lib/types";
 import { when } from "@/lib/format";
@@ -36,7 +37,7 @@ export default function Queue() {
 
   const load = useCallback(async () => {
     const [{ data, error }, recent] = await Promise.all([
-      supabase.from("drafts").select("*").order("created_at", { ascending: false }).limit(10),
+      supabase.from("drafts").select("*").neq("status", "discarded").order("created_at", { ascending: false }).limit(10),
       supabase.from("drafts").select("id, linkedin_url, published_at, approved_at").eq("status", "approved")
         .order("approved_at", { ascending: false }).limit(30),
     ]);
@@ -118,11 +119,14 @@ export default function Queue() {
         </div>
       )}
       {tab === "linkedin" && <Cadence posted={posted} next={slots[0]} warning={warning} now={now} />}
+      {tab === "linkedin" && <NotesBox token={session.access_token} onSaved={load} />}
       {msg && <p className="text-sm text-ink-2">{msg}</p>}
       {tab === "linkedin" && drafts.length === 0 && <Card><p className="text-ink-2">No drafts yet. New ones arrive Sun, Tue and Thu mornings (skipped while 2 are waiting).</p></Card>}
-      {tab === "linkedin" && drafts.map((d) => <DraftCard key={d.id} draft={d} onChange={load} token={session.access_token} canPublish={!!li?.connected}
-        nextSeries={Math.max(0, ...drafts.map((x) => x.series_no ?? 0)) + 1} onExpand={expand}
-        timing={{ slot: slotFor[d.id] ?? slots[0], warning, now }} />)}
+      {tab === "linkedin" && drafts.map((d) => d.status === "drafting" || d.status === "notes_failed"
+        ? <DraftingCard key={d.id} draft={d} onChange={load} token={session.access_token} />
+        : <DraftCard key={d.id} draft={d} onChange={load} token={session.access_token} canPublish={!!li?.connected}
+          nextSeries={Math.max(0, ...drafts.map((x) => x.series_no ?? 0)) + 1} onExpand={expand}
+          timing={{ slot: slotFor[d.id] ?? slots[0], warning, now }} />)}
     </div>
   );
 }
@@ -362,7 +366,9 @@ function DraftCard({ draft, onChange, token, canPublish, nextSeries, onExpand, t
             <div className="mb-1 text-ink-2">Sources</div>
             <ul className="space-y-1">
               {(draft.sources ?? []).map((s) => (
-                <li key={s.url}><a href={s.url} target="_blank" rel="noopener" className="hover:underline">{s.title}</a> <span className="text-muted">· {s.source}{s.origin === "brief" && " · via your AI Stack Brief"}</span></li>
+                <li key={s.url}>{s.origin === "notes" ? <span title={s.body}>Your notes</span>
+                  : <a href={s.url} target="_blank" rel="noopener" className="hover:underline">{s.title}</a>}
+                  {s.origin !== "notes" && <span className="text-muted"> · {s.source}{s.origin === "brief" && " · via your AI Stack Brief"}</span>}</li>
               ))}
             </ul>
           </div>
@@ -410,5 +416,139 @@ function Cadence({ posted, next, warning, now }: { posted: Date[]; next?: Date; 
       {next && <span className="text-ink-2">Next good time: <b className="text-ink">{slotText(next, now)}</b></span>}
       {warning && <span className="w-full text-ink"><b>Hold off:</b> {warning}</span>}
     </div>
+  );
+}
+
+const NOTES_MAX = 6000;
+const HTTPS = /^https:\/\/\S+$/;
+
+/** Start the notes-based run for a saved 'drafting' row. Only the row's id goes to GitHub: run inputs are public. */
+async function startNotesRun(token: string, id: string): Promise<string | null> {
+  const res = await fetch("/api/regenerate", {
+    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ workflow: "weekly.yml", notes_draft_id: id }),
+  });
+  return res.ok ? null : ((await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`);
+}
+
+/** "Write from my notes": the owner's results become a build-log post, written only from what the notes say. */
+function NotesBox({ token, onSaved }: { token: string; onSaved: () => void }) {
+  const [notes, setNotes] = useState("");
+  const [link, setLink] = useState("");
+  const [take, setTake] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const linkOk = !link.trim() || HTTPS.test(link.trim());
+
+  const submit = async () => {
+    setBusy(true);
+    setMsg("");
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const body = notes.trim();
+    const sources: Record<string, string>[] = [{ url: `notes:${id}`, title: "My notes", source: "Own notes", origin: "notes",
+      summary: body.slice(0, 400), body }];
+    if (link.trim()) sources.push({ url: link.trim(), title: "Results page", source: "Own results page", origin: "notes_link" });
+    const { error } = await supabase.from("drafts").insert({
+      id, week: `${new Date().toISOString().slice(0, 10)}-notes-${id.slice(0, 4)}`, angle: { angle: "From my notes", notes: true },
+      post_md: "", onepager_html: "", sources, judge_scores: {}, revisions: 0, status: "drafting",
+      created_at: new Date().toISOString(), my_take: take.trim() || null,
+    });
+    if (error) {
+      setBusy(false);
+      setMsg(/row-level security/i.test(error.message)
+        ? "One-time setup needed: run the \"owner inserts drafts\" line from supabase/policies.sql in Supabase's SQL editor."
+        : `Couldn't save your notes: ${error.message}`);
+      return;
+    }
+    const failed = await startNotesRun(token, id);
+    if (failed) await supabase.from("drafts").update({ status: "notes_failed" }).eq("id", id);
+    setBusy(false);
+    if (!failed) { setNotes(""); setLink(""); setTake(""); }
+    setMsg(failed ? `Saved, but the run didn't start: ${failed}` : "Drafting from your notes. The post appears below in about 3 minutes.");
+    onSaved();
+  };
+
+  return (
+    <details className="rounded-lg border border-line px-4 py-3 text-sm">
+      <summary className="cursor-pointer font-medium">Write from my notes</summary>
+      <div className="mt-3 space-y-2">
+        <p className="text-ink-2">Paste what you built, ran or measured: results, numbers, what broke and how you fixed it. The agent writes a
+          build-log post in your voice and uses only what your notes say. About 3 minutes, about $0.05.</p>
+        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={8} maxLength={NOTES_MAX} aria-label="Your notes"
+          placeholder="e.g. Ran 4 open-weight models through my harness on 30 tasks. Nemotron failed every tool call until…"
+          className="w-full rounded-lg border border-line bg-bg p-3 leading-relaxed outline-none focus:border-ink" />
+        <div className="text-xs text-muted num">{notes.length} / {NOTES_MAX} characters</div>
+        <input value={link} onChange={(e) => setLink(e.target.value)} aria-label="Results link"
+          placeholder="Results link (optional, https://…). It goes in the first comment, not the post."
+          className={`w-full rounded-lg border bg-bg px-3 py-1.5 outline-none focus:border-ink ${linkOk ? "border-line" : "border-ink"}`} />
+        <input value={take} onChange={(e) => setTake(e.target.value)} aria-label="Your one-line point" maxLength={300}
+          placeholder="Your one-line point (optional)" className="w-full rounded-lg border border-line bg-bg px-3 py-1.5 outline-none focus:border-ink" />
+        <div className="flex flex-wrap items-center gap-3">
+          <button disabled={busy || notes.trim().length < 80 || !linkOk} onClick={submit}
+            className="rounded-lg bg-ink px-4 py-2 font-medium text-bg disabled:opacity-50">
+            {busy ? "Saving…" : "Draft a post from my notes"}
+          </button>
+          {notes.trim().length > 0 && notes.trim().length < 80 && <span className="text-xs text-muted">A few sentences at least, with the numbers.</span>}
+          {msg && <span className="text-ink-2">{msg}</span>}
+        </div>
+      </div>
+    </details>
+  );
+}
+
+/** A notes post being written (or one that couldn't be): it checks itself every 10 seconds until the post is in. */
+function DraftingCard({ draft, onChange, token }: { draft: Draft; onChange: () => void; token: string }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const notes = (draft.sources ?? []).find((s) => s.origin === "notes") as { body?: string } | undefined;
+  const minutes = Math.round((Date.now() - new Date(draft.created_at).getTime()) / 60_000);
+  const failed = draft.status === "notes_failed";
+
+  useEffect(() => {
+    if (failed) return;
+    const t = setInterval(async () => {
+      const { data } = await supabase.from("drafts").select("status").eq("id", draft.id).single();
+      if (data && data.status !== "drafting") onChange();
+    }, 10_000);
+    return () => clearInterval(t);
+  }, [draft.id, failed, onChange]);
+
+  const retry = async () => {
+    setBusy(true);
+    await supabase.from("drafts").update({ status: "drafting", created_at: new Date().toISOString() }).eq("id", draft.id);
+    const err = await startNotesRun(token, draft.id);
+    if (err) await supabase.from("drafts").update({ status: "notes_failed" }).eq("id", draft.id);
+    setBusy(false);
+    setMsg(err ? `The run didn't start: ${err}` : "");
+    onChange();
+  };
+  const discard = async () => {
+    if (!window.confirm("Discard these notes? The post won't be written.")) return;
+    setBusy(true);
+    await supabase.from("drafts").update({ status: "discarded" }).eq("id", draft.id);  // not "rejected": nothing for the agent to learn
+    setBusy(false);
+    onChange();
+  };
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-baseline gap-3">
+        <h2 className="font-semibold">From my notes</h2>
+        <Status status={draft.status} />
+        <span className="text-sm text-muted">{when(draft.created_at)}</span>
+        <Link href="/runs" className="ml-auto text-sm text-ink underline underline-offset-4">runs</Link>
+      </div>
+      <p className="mt-2 text-sm text-ink-2">
+        {failed ? "Couldn't write a post from these notes. The Runs page has the error."
+          : minutes >= 10 ? "This is taking longer than usual. The Runs page shows where it is."
+          : "Writing a build-log post from your notes. It shows up here in about 3 minutes."}
+      </p>
+      {notes?.body && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm text-muted">{notes.body}</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        {(failed || minutes >= 10) && <button disabled={busy} onClick={retry} className="rounded-lg border border-line px-3 py-1.5 disabled:opacity-50">Try again</button>}
+        <button disabled={busy} onClick={discard} className="rounded-lg px-3 py-1.5 text-ink-2 hover:underline disabled:opacity-50">Discard</button>
+        {msg && <span className="text-ink-2">{msg}</span>}
+      </div>
+    </Card>
   );
 }

@@ -37,6 +37,30 @@ def _take(state) -> str:
             f"meaning and as much of its phrasing as fits)\n{state['take']}") if state.get("take") else ""
 
 
+def _own_notes(state) -> list[dict]:
+    return [s for s in state.get("sources") or state.get("items") or [] if s.get("origin") == "notes" and s.get("body")]
+
+
+def _notes_rule(state) -> str:
+    """Posts written from the owner's notes may say "I built", "I ran", but only what the notes say."""
+    return (f"\n\n# This post is written from {AUTHOR}'s own notes\nThe source marked \"own notes\" is his account of work he "
+            f"did himself. First-hand lines (\"I built\", \"I ran\", \"I found\") are allowed, but only for what the notes say. "
+            f"Add no experience, number or result they don't contain.") if state.get("notes") else ""
+
+
+def _notes(state) -> str:
+    """The rule plus the notes themselves, for the writer (it otherwise sees only source summaries)."""
+    own = _own_notes(state)
+    return (_notes_rule(state) + f" You may reuse his wording.\n\n# His notes\n{own[0]['body']}") if state.get("notes") and own else ""
+
+
+def _copy_text(state) -> str | None:
+    """What the "copies a source's words" check compares against: everything, except that his own notes and
+    results page are his words to reuse."""
+    return None if not state.get("notes") else drafting.sources_block(
+        [s for s in state.get("sources") or [] if s.get("origin") not in ("notes", "notes_link")])
+
+
 def _structure(state) -> str:
     section = format_line((state.get("angle") or {}).get("format"))
     return (f"\n\n# The structure this post was asked to follow (judge its opening, flow, length and ending against "
@@ -80,7 +104,7 @@ def scout(state, ctx, cfg):
               f"that suit it best.") if state.get("force_format") in FORMATS else ""
     r = llm.call_json(ctx, _tier(cfg, "judge"), "scout", drafting.fill(cfg.prompt, AUTHOR=AUTHOR, RECENT=recent, VIEWS=views(),
                                                                       FORMATS=formats(), RECENT_FORMATS=shapes, TOP_POSTS=top),
-                      listing(state["items"]) + _take(state) + forced, model=cfg.model)
+                      listing(state["items"]) + _take(state) + _notes_rule(state) + forced, model=cfg.model)
     items = state["items"]
     cands = [c for c in (r.get("candidates") or ([r] if r.get("item_ids") else [])) if isinstance(c, dict)]
     for c in cands:
@@ -91,8 +115,8 @@ def scout(state, ctx, cfg):
         c["passes"] = passes_take_test(c)
         if state.get("force_format") in FORMATS:
             c["format"] = state["force_format"]  # a manual run asked for this structure
-        elif c.get("format") not in FORMATS or c["format"] in (state.get("recent_formats") or []):
-            c["format"] = least_recent_format(state.get("recent_formats") or [])  # unknown or just used
+        elif (c.get("format") not in NEWS_FORMATS or c["format"] in (state.get("recent_formats") or [])):
+            c["format"] = least_recent_format(state.get("recent_formats") or [])  # unknown, just used, or the build log
     cands = [c for c in cands if c["item_ids"]] or [{"item_ids": [0], "angle": items[0]["title"], "hook": "", "why_now": "",
                                                      "repeat": 0, "passes": False}]
     pick = r.get("pick") if isinstance(r.get("pick"), int) and 0 <= r.get("pick") < len(cands) else 0
@@ -113,7 +137,7 @@ def scout(state, ctx, cfg):
     angle = {k: cands[pick].get(k) for k in ANGLE_KEYS}
     if state.get("take"):
         angle["take"] = state["take"]
-    sources = _with_corroboration([items[i] for i in cands[pick]["item_ids"]])
+    sources = list(items) if state.get("notes") else _with_corroboration([items[i] for i in cands[pick]["item_ids"]])
     summary = f"Angle: \"{angle['angle']}\" from {len(sources)} stor{'y' if len(sources) == 1 else 'ies'} ({len(cands)} candidates)"
     return {"angle": angle, "sources": sources}, summary, {"candidates": cands, "pick": pick, "why": note}
 
@@ -145,6 +169,8 @@ def format_sections() -> dict[str, str]:
 
 
 FORMATS = list(format_sections())  # file order, so the fallback is stable
+NOTES_FORMAT = "build_log"  # posts written from the owner's own notes (the queue's "Write from my notes")
+NEWS_FORMATS = [f for f in FORMATS if f != NOTES_FORMAT]  # a news story never gets the first-person build log
 RECENT_FORMATS = 3  # the scout never repeats a structure from the last three drafts
 
 
@@ -163,8 +189,8 @@ def format_words(name: str | None) -> tuple[int, int]:
 def least_recent_format(recent: list[str]) -> str:
     """For a candidate with no usable structure: one the last few drafts didn't use, else the one used longest ago.
     (It used to get none, and the writer fell back to the same outline every time.)"""
-    unused = [f for f in FORMATS if f not in recent]
-    return unused[0] if unused else max(FORMATS, key=lambda f: recent.index(f) if f in recent else len(recent))
+    unused = [f for f in NEWS_FORMATS if f not in recent]
+    return unused[0] if unused else max(NEWS_FORMATS, key=lambda f: recent.index(f) if f in recent else len(recent))
 
 
 def passes_take_test(c: dict) -> bool:
@@ -195,7 +221,7 @@ def _norm(s: str) -> str:
 
 def researcher(state, ctx, cfg):
     sources = drafting.read_sources(state["sources"], words=WORDS_PER_SOURCE * len(state["sources"]), fetch=_g().fetch_article)
-    user = (f"# Angle\n{state['angle'].get('angle')}\n\n# Source items\n{_numbered(sources)}" + _take(state))
+    user = (f"# Angle\n{state['angle'].get('angle')}\n\n# Source items\n{_numbered(sources)}" + _take(state) + _notes_rule(state))
     try:
         r = llm.call_json(ctx, _tier(cfg, "check"), "researcher", drafting.fill(cfg.prompt, AUTHOR=AUTHOR), user, model=cfg.model)
     except ValueError:
@@ -281,7 +307,7 @@ def choose_draft(state, ctx, best: dict, scored: list[dict]) -> tuple[dict, str]
     options = list(clean.values())
     posts = "\n\n".join(f"# Candidate {index}\n{option['text']}" for index, option in enumerate(options, 1))
     user = (f"# Sources\n{sources_text(state)}\n\n# Intended take\n{state['angle'].get('take') or state['angle'].get('angle')}"
-            + _take(state) + _lessons(state) + "\n\n" + _feedback(state) + f"\n\n{posts}")
+            + _take(state) + _notes_rule(state) + _lessons(state) + "\n\n" + _feedback(state) + f"\n\n{posts}")
     editor_cfg = state.get("settings", {}).get("editor")
     system = review_prompt((PROMPTS / "choose_draft.md").read_text(), state)
     try:
@@ -317,7 +343,7 @@ def writer(state, ctx, cfg):
     if recent := "\n\n---\n\n".join(state.get("recent_posts") or []):
         user += (f"\n\n# {AUTHOR}'s last few posts (avoid repeating their topics and wording; "
                  f"keep his usual structure)\n{recent}")
-    user += _take(state) + _lessons(state)
+    user += _take(state) + _notes(state) + _lessons(state)
     draft = current(state)
     if draft:
         user += (f"\n\n# Current draft (v{draft['version']})\n{draft['post']}\n\n{_feedback(state)}\n\n"
@@ -333,10 +359,10 @@ def writer(state, ctx, cfg):
                              EXAMPLES=pairs(state.get("examples") or [], f"{state.get('week')}-{i}"))
     outs = drafting.write_candidates(ctx, tier, "writer", drafting.candidates(tier, cfg.model, n=2 if draft else None),
                                      make_system, user, _clean, max_words=3 * g.WORDS[1], min_words=int(0.6 * g.WORDS[0]))
-    urls, text = {s["url"] for s in state["sources"]}, sources_text(state)
+    urls, text, copy = {s["url"] for s in state["sources"]}, sources_text(state), _copy_text(state)
 
     def score(post: str) -> tuple:
-        flags = g.guardrail_violations(post, urls, text, state.get("recent_posts"))
+        flags = g.guardrail_violations(post, urls, text, state.get("recent_posts"), copy_text=copy)
         words = len(post.split())
         return len(flags), -humanizer.scan(post)["score"], max(lo - words, words - hi, 0)
     best, scored = drafting.pick(outs, score)
@@ -356,7 +382,7 @@ def writer(state, ctx, cfg):
 
 def editor(state, ctx, cfg):
     g, draft = _g(), current(state)
-    user = (f"# Source items\n{sources_text(state)}" + _take(state) + _structure(state) + _lessons(state)
+    user = (f"# Source items\n{sources_text(state)}" + _take(state) + _notes_rule(state) + _structure(state) + _lessons(state)
             + f"\n\n# Post\n{draft['post']}")
     review = llm.call_json(ctx, _tier(cfg, "review"), "editor", review_prompt(cfg.prompt, state), user, model=cfg.model)
     scores = {k: max(1, min(5, int(v))) for k, v in (review.get("scores") or {}).items() if str(v).isdigit()}
@@ -366,7 +392,7 @@ def editor(state, ctx, cfg):
     critique = " ".join(f'"{x["quote"]}": {x["problem"]} → {x["fix"]}' if x["quote"] else f'{x["problem"]} → {x["fix"]}'
                         for x in fixes) or str(review.get("critique", ""))
     violations = g.guardrail_violations(draft["post"], {s["url"] for s in state["sources"]}, sources_text(state),
-                                        state.get("recent_posts"))
+                                        state.get("recent_posts"), copy_text=_copy_text(state))
     accent = humanizer.scan(draft["post"])
     overall = drafting.overall_score(scores, accent["score"])
     report = {"version": draft["version"], "scores": scores, "critique": critique, "fixes": fixes, "unexplained": jargon,
@@ -409,7 +435,7 @@ def weak(report: dict) -> bool:
 
 def fact_checker(state, ctx, cfg):
     draft = current(state)
-    note = f"\n\n# {AUTHOR}'s note for this story\n{state['take']}" if state.get("take") else ""
+    note = (f"\n\n# {AUTHOR}'s note for this story\n{state['take']}" if state.get("take") else "") + _notes_rule(state)
     try:
         r = llm.call_json(ctx, _tier(cfg, "check"), "fact_checker", drafting.fill(cfg.prompt, AUTHOR=AUTHOR),
                           f"{sources_text(state)}{note}\n\n# Post\n{draft['post']}", model=cfg.model)
@@ -433,7 +459,7 @@ def final_check(state, ctx, cfg):
     g, draft = _g(), current(state)
     v = draft["version"]
     blockers = g.guardrail_violations(draft["post"], {s["url"] for s in state["sources"]}, sources_text(state),
-                                      state.get("recent_posts"))
+                                      state.get("recent_posts"), copy_text=_copy_text(state))
     edit = state.get("edit_report") or {}
     if edit.get("version") == v:
         for dimension in VOICE_SCORES:
@@ -445,7 +471,7 @@ def final_check(state, ctx, cfg):
         blockers.append(f"{f['blocking']} unsupported claim{'s' * (f['blocking'] != 1)} from the fact check")
     try:
         r = llm.call_json(ctx, _tier(cfg, "check"), "final_check", drafting.fill(cfg.prompt, AUTHOR=AUTHOR),
-                          f"# Source items\n{sources_text(state)}\n\n# Post\n{draft['post']}", model=cfg.model)
+                          f"# Source items\n{sources_text(state)}{_notes_rule(state)}\n\n# Post\n{draft['post']}", model=cfg.model)
     except ValueError:
         r = {"passed": True, "blockers": [], "polish": ["the final read returned nothing usable"]}
     if r.get("passed") is False:

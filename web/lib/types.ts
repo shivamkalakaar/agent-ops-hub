@@ -12,9 +12,9 @@ export type LlmCall = {
 export type Draft = {
   id: string; week: string; angle: { angle?: string; hook?: string } | null;
   post_md: string; onepager_html: string;
-  sources: { url: string; title: string; source: string; origin?: "rss" | "brief" }[] | null;
+  sources: { url: string; title: string; source: string; origin?: "rss" | "brief" | "notes" | "notes_link" | "own"; body?: string }[] | null;
   judge_scores: Record<string, number | string | boolean | string[]> | null;
-  revisions: number; status: "pending" | "approved" | "rejected";
+  revisions: number; status: "pending" | "approved" | "rejected" | "drafting" | "notes_failed" | "discarded";
   edited_post_md: string | null; created_at: string; approved_at: string | null; run_id: string;
   published_at: string | null; linkedin_url: string | null; series_no: number | null;
   feedback: { reasons?: string[]; note?: string; performance?: "well" | "average" | "poorly" } | null; my_take: string | null;

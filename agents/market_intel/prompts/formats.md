@@ -52,4 +52,12 @@ Flow: one side with a fact from the sources. The other side with a fact from the
 Ending: a specific question to readers that asks for their experience, one they can answer in a comment ("Would you launch an AI product with a free tier today?"). Not a vague "What do you think?".
 Length: 120-200 words.
 
+## build_log
+When: ONLY for a post written from his own notes about something he built, ran or measured (the sources say "own notes"). Never for news.
+Opening: the most surprising result from his notes, in one or two plain sentences ("Nemotron failed every tool call until one small fix.").
+Flow: what he built or tested, explained in plain words before any result. Then what went wrong or surprised him, and what he changed. Then the results side by side.
+Ending: what he took from it, in one line that only this experiment could support. Not a checklist for the reader.
+Length: 150-220 words.
+Example move: "one model went from failing every call to 29 of 30 after a parser fix" → where agent failures really come from.
+
 What kills any structure: retelling the press release, a second idea that doesn't back the first, a forecast for a whole industry, an ending that could sit under any other post, or an opening or ending he used in one of his last few posts.

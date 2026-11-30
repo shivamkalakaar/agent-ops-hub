@@ -48,9 +48,10 @@ def score_edit(draft_id: str) -> int:
         ctx = llm.RunContext(db=db, run_id=run_id)
         try:
             cfg = settings_mod.load(db, AGENT, SPECIALISTS, PROMPTS)
-            items = [db.item(s["url"]) or {**s, "summary": "", "importance": 3} for s in d["sources"] or []]
+            items = [db.item(s["url"]) or {"summary": "", "importance": 3, **s} for s in d["sources"] or []]
             items = drafting.read_sources(items, words=specialists.WORDS_PER_SOURCE * max(1, len(items)), fetch=graph.fetch_article)
             base = {"sources": items, "facts": [], "context": [], "take": d.get("my_take") or "", "week": d["week"],
+                    "notes": any(i.get("origin") == "notes" for i in items),  # a post from his own notes may say "I built"
                     "lessons": lessons.block(db, AGENT, AUTHOR),
                     # leave this draft out: once approved, it would count as a recent post and be compared with itself
                     "recent_posts": db.approved_posts(3, exclude=draft_id),
