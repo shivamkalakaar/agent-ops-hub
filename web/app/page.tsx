@@ -49,7 +49,7 @@ export default async function Overview() {
   return (
     <div className="space-y-8">
       <PageTitle title="Overview">
-        Two writing agents. The LinkedIn agent writes one short post every day from your AI Stack Brief and about a dozen
+        Two writing agents. The LinkedIn agent writes three short posts a week from your AI Stack Brief and about a dozen
         AI feeds. The Substack agent writes two long posts a week from the same stories. Each is a coordinator with specialists
         that research, write, edit and fact-check. Every model call is checked against the budget and traced, every prompt change is
         evaluated, and nothing is published until you approve it.
@@ -141,7 +141,7 @@ function Architecture() {
     { when: "Every morning, on your Mac", steps: ["AI Stack Brief: read 20 feeds, research, write and email the brief",
       "Send its stories to the hub"] },
     { when: "Every morning, GitHub Actions", steps: ["Fetch about 12 RSS feeds", "Drop stories already seen", "Score each story with a free model"] },
-    { when: "Weekdays: LinkedIn agent", steps: ["Scout picks an angle", "Researcher builds a fact sheet", "Writer drafts in your voice",
+    { when: "Sun, Tue and Thu: LinkedIn agent", steps: ["Scout picks an angle", "Researcher builds a fact sheet", "Writer drafts in your voice",
       "Editor, fact-checker and final check review it; the writer rewrites up to twice", "One-pager", "Your approval"] },
     { when: "Wednesday and Saturday: Substack agent", steps: ["Research brief", "Writer (Sonnet)", "Editor and fact-checker",
       "Images and a chart", "Final check", "Your approval"] },
