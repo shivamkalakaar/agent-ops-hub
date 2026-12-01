@@ -150,6 +150,7 @@ class DraftState(TypedDict, total=False):
     learned: dict
     take: str             # the owner's own one-line take, when they asked for a rewrite around it
     redraft_id: str       # rewrite this saved draft in place instead of saving a new one
+    notes: bool           # written from the owner's own notes (the queue's "Write from my notes"): first person allowed
     # specialists' work
     angle: dict
     sources: list[dict]
@@ -217,18 +218,19 @@ def load_items(state: DraftState, config: RunnableConfig) -> DraftState:
 
 
 def guardrail_violations(post: str, source_urls: set[str], sources_text: str | None = None,
-                         recent: list[str] | None = None) -> list[str]:
+                         recent: list[str] | None = None, copy_text: str | None = None) -> list[str]:
     """Deterministic checks that run on every draft, independent of the LLM reviewers.
     Includes the humanizer skill's accent scanner, when sources are given its fact guard, and when recent posts
-    are given the novelty check (same ground, same hook or same ending as one of them)."""
+    are given the novelty check (same ground, same hook or same ending as one of them). copy_text, when given, is what
+    the "copies a source's words" check compares against instead (a post from the owner's notes may reuse his words)."""
     v, words = drafting.common_violations(post, sources_text), len(post.split())
     for pattern, name in TEMPLATE_MOVES:
         if re.search(pattern, post, flags=re.I):
             v.append(f"template move: {name}; say it a different way or drop it")
     v += novelty.check(post, recent)
-    if sources_text:
+    if copy_from := (sources_text if copy_text is None else copy_text):
         v += [f"copies a source's words without quoting them (\"{c[:80]}…\"); say it your own way or quote it"
-              for c in drafting.copied_spans(post, sources_text)[:2]]
+              for c in drafting.copied_spans(post, copy_from)[:2]]
     v += readability(post)
     if len(post) > MAX_CHARS:
         v.append(f"{len(post)} characters; the cap is {MAX_CHARS}")
@@ -301,7 +303,9 @@ def finish_node(persist: bool):
                    "overall": chosen["overall"], "revisions": len(state["drafts"]) - 1, "passed": passed, "seq": seq}
             draft_id = None
             if persist:
-                sources = [{"url": x["url"], "title": x["title"], "source": x["source"], "origin": x.get("origin", "rss")}
+                sources = [{"url": x["url"], "title": x["title"], "source": x["source"], "origin": x.get("origin", "rss"),
+                            # the owner's notes exist only here, so keep them for a later rewrite or "Score my edit"
+                            **({"summary": x.get("summary") or "", "body": x["body"]} if x.get("origin") == "notes" else {})}
                            for x in state["sources"]]
                 draft = {"week": state["week"], "angle": state["angle"], "post_md": chosen["post"],
                          "onepager_html": "",  # posts only since 2026-10-30; old drafts keep their page

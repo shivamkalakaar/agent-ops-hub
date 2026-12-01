@@ -113,6 +113,8 @@ uv run python -m evals.run_evals --agent substack --cases 1
 
 **Score my edit.** After editing a draft in the queue, "Score my edit" saves the edit and scores it next to the agent's version, with the same reviewers on the same sources (`agents/market_intel/score_edit.py`, about a minute and $0.02 on GitHub Actions). The queue shows each score before and after, the flags your edit fixed or added, why the humanizer score moved, the editor's notes on your version and a word-level diff. Nothing is rewritten or approved.
 
+**Write from my notes.** For posts about work I did myself. I paste results, numbers, what broke and how I fixed it (plus an optional results link and one-line point) into the queue's notes box, and the agent writes a build-log post in my voice. The notes are its only source: first-hand lines ("I built", "I ran") are allowed, but only for what the notes say, and the fact-checker holds every claim to them. It uses a `build_log` structure (`prompts/formats.md`) that a news story never gets. The notes stay in the owner-only `drafts` table: the queue saves them as a `drafting` row and GitHub Actions receives only that row's id, because this repo's run inputs are public. One-time setup: the `owner inserts drafts` policy in `supabase/policies.sql`. About 3 minutes and $0.02–0.05.
+
 **Reader feedback.** In the queue, mark how a published post performed. The scout sees posts marked as doing well and looks for a fresh finding a similar reader could use. Its selection note names the intended reader and the decision the story informs.
 
 ## Deploy
