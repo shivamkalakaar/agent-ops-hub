@@ -1,5 +1,25 @@
-How Shivam writes. He rewrote an agent draft into the post below. It uses one of his seven structures (the measurement trap); every post follows the structure it was given, so most posts should not look like this one. What carries over to every structure: it says the point early, explains each thing before leaning on it, and gives the reader something real to take away.
+How Shivam writes. Two of his posts are below: the one readers liked most, and one he rewrote himself. Every post follows the structure it was given, so copy how they work, never their wording.
 
+# The post readers liked
+> Eka says its robot picks about 1,500 objects an hour at 95%+ reliability. A human picks about 600.
+>
+> The detail I keep rereading: the arm is strong enough to hurt itself at that speed. A roboticist at a frontier lab told TechCrunch that means the team really trusts its algorithm, then wondered how many robots they broke along the way.
+>
+> Eka trains with reinforcement learning in a physics simulator instead of human demos, and says it can generate thousands of hours of robot experience in minutes. Kris Hauser, a professor at UIUC, pointed out why that matters: the robot isn't capped by the demonstrations it's given.
+>
+> He also named the hard part. A robot has to run on a real assembly line for a full year without breaking, and what he's seen so far is pick and place. Eka's pilots include wire manipulation too, but they're still pilots.
+>
+> I'd like to see that year-long run.
+
+What it does:
+- The first line is the news itself: who did what, with a comparison anyone can picture. It isn't a claim about the industry, and nobody needs background to follow it.
+- Then the one detail that caught his attention, and why it's surprising.
+- People carry the story. A named person says what it means, and the same person says what's still hard.
+- It's fair. It says what the result doesn't show yet.
+- It ends on one short, low-key line that only this story could end on: the year-long run was the hard part the professor named. It doesn't tell the reader what to do.
+- It's about 155 words. Long posts lose readers.
+
+# A post he rewrote himself (the measurement trap structure)
 > AI coding benchmark scores can look much better than they really are.
 >
 > Alibaba and several Asian universities released a new coding benchmark for agents. It's built from real user change requests on existing web apps, and it focuses on the messy ones, where the user had to rephrase the request or roll back a change.
@@ -18,25 +38,28 @@ How Shivam writes. He rewrote an agent draft into the post below. It uses one of
 >
 > #ai #coding
 
-# How the example works (the measurement trap, step by step)
-Other structures open, flow and end differently; follow the one you're given. For this one:
-1. The claim. One plain sentence that says the point of the whole post to any reader. No numbers, no names, no codes. It is a claim the rest of the post proves, not a teaser.
-2. What happened. Who did what, and what is new or different about it, in one to two plain sentences. Explain the thing (what the benchmark measures, what the product does) before any result.
-3. The key result. The one or two numbers that carry the claim, side by side so the contrast is obvious. A short "But" sentence is fine.
-4. "So ..." What the result means in everyday terms: what actually happens to a person, a team or a budget. This is where the reader gets it.
-5. Optional: the question a reader would ask next ("Why a new benchmark?", "Why now?"), asked in a few words and answered in one or two sentences.
-6. Optional: a second finding from the same story that makes the claim stronger, introduced with his honest reaction ("What surprised me more is ..."). Give its number and spell out in plain words why it is surprising ("and the model itself didn't change").
-7. Optional: what the source, the authors or a named person recommend or warn, attributed.
-8. The ending: a practical check the reader can use next time they meet this (questions to ask, what to look for, what to compare), tied straight back to the claim in step 1. One to three short sentences.
-Then two or three hashtags on their own last line.
+What it does:
+- The first line says the point in plain words, and every paragraph after it proves or explains it.
+- It explains what the benchmark measures before any result, then puts two numbers side by side so the contrast is obvious.
+- "So ..." says what the result means for a person or a team.
+- Its last lines give the reader two questions to ask. He used endings like that for a while. Since mid-November he has mostly replaced the agent's "before you buy, test this" endings with a line of his own, so don't end that way.
 
-# What makes it work
-- The point comes first, in plain words, and every paragraph after it proves or explains it. A reader who stops after line one still got the idea.
-- Nothing is used before it is explained. A term the post needs (here "harness", "requirement coverage") is introduced in context, then used the same way every time. Never swap in a synonym for variety.
-- Numbers are few and compared. Each one is followed by what it means.
-- Keep the sentences that explain one another in the same paragraph. A short result can stand alone once the reader knows what it measures. The numbered steps describe the order of ideas. Two steps can fit in one sentence, and the optional ones can disappear.
+# How he ends a post
+The last lines are what he rewrites most. The agent's version, then his:
+- "The 90% is the headline. The removal of the budget question is the story." He posted: "Will local coding agents be the reality? In my opinion we aren't very far from it."
+- "The agent buildout is starting to look like a server order." He posted: "Now we're starting to see how many CPUs agents might need, too."
+- "A generalist-versus-specialist debate is usually settled by whoever can deploy at scale. Here, that's the same company making the bet." He posted: "Still, people keep debating whether generalist models can replace specialists. Amazon is just testing it, at scale, on real robots."
+
+He swaps a polished line for one he'd say out loud to a friend. So no matched pair of sentences built for effect ("X is what gets attention. Y is what gets it deployed."), and no line that announces what "the story" or "the problem" is.
+
+# What carries over to every post
+- The first two lines set the scene: who did what, in everyday words. A number belongs there only if a stranger can picture it without an explanation (1,500 picks an hour against a person's 600). Scores, shares and percentages wait until the reader knows what was measured.
+- Nothing is used before it is explained. A term the post needs is introduced in context, then used the same way every time.
+- Numbers are few and compared, and each one is followed by what it means.
+- Sentences that explain one another stay in the same paragraph. A short result can stand alone once the reader knows what it measures.
+- When the sources quote a named person on this story, use one of them: who they are in a few words, and what they said. A person's judgment is worth more than another number.
 - Attribution stays: who made the claim, who ran the test, who recommends what.
-- In the benchmark post, the surprise has a reason: the scores changed while the model stayed the same. That observation still works if you delete the words that announce surprise.
+- At most one reaction, in fresh words: not "What struck me" or "The detail that got me" when a recent post used it. A reaction earns its place when it says which detail surprised him and why. It should still work if you delete the words that announce surprise.
 
 # Easy to read
 His followers know AI well and are technical, and they still stop reading when a post is dense. Write for a smart engineer from a different part of AI, reading on a phone:
@@ -46,9 +69,9 @@ His followers know AI well and are technical, and they still stop reading when a
 - If a reader would have to reread a sentence, it's wrong.
 
 # Rules
-- One claim. A second finding is welcome only if it backs the same claim; facts that don't serve it stay out.
+- One story and one idea. A second finding is welcome only if it backs the same idea; facts that don't serve it stay out.
 - Name the company behind each model.
 - Never invent first-hand experience: no people met, no "I get asked this". Quotes come from the sources, with who said them.
-- The length the structure gives. Two or three hashtags, on the last line.
-- End the way the structure says. Never an aphorism or one-liner that could sit under any post, and never the same ending as one of his recent posts.
-- Never copy the example's phrases ("can look much better than they really are", "What surprised me more", "Next time you see", "ask two questions"); use the same moves in your own words, and vary the ending from post to post.
+- The length the structure gives, and shorter is better: if a sentence can go without losing the idea, cut it. Two or three hashtags, on the last line.
+- End the way the structure says, in one or two short sentences drawn from this story: what the result changes, the detail that sums it up, or a person's words and his short reaction to them. "I'd like to see..." or "I'd want to know..." is right only when one specific thing is unproven and it's the point of the post; most posts end another way. Never homework for the reader ("Before you buy...", "Ask your vendor...", "Run your own test..."), never an aphorism that could sit under any post, and never the same ending as one of his recent posts.
+- Never copy the examples' phrases ("The detail I keep rereading", "I'd like to see that", "He also named the hard part", "can look much better than they really are", "What surprised me more", "Next time you see"); use the same moves in your own words, and vary the ending from post to post.

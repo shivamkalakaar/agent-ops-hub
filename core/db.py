@@ -40,6 +40,12 @@ def _sqlite_schema() -> str:
     return sql
 
 
+def _performance(row: dict) -> str | None:
+    """How the owner says a published post did with readers: well, average, poorly, or None if unmarked."""
+    fb = json.loads(row["feedback"]) if isinstance(row["feedback"], str) else row["feedback"]
+    return (fb or {}).get("performance")
+
+
 class DB:
     """One connection, safe to share across threads (evals run cases concurrently): each query and its fetch hold a lock."""
     def __init__(self):
@@ -196,9 +202,7 @@ class DB:
         """Published LinkedIn posts the owner marked as having done well with readers, newest first."""
         rows = self.all("select coalesce(edited_post_md, post_md) as post, feedback from drafts where status='approved'"
                         " and feedback is not null order by approved_at desc limit 50")
-        good = [r["post"] for r in rows if ((json.loads(r["feedback"]) if isinstance(r["feedback"], str) else r["feedback"]) or {})
-                .get("performance") == "well"]
-        return good[:limit]
+        return [r["post"] for r in rows if _performance(r) == "well"][:limit]
 
     def approved_posts(self, limit: int = 3, exclude: str = "") -> list[str]:
         """`exclude` leaves out one draft, so scoring an approved draft doesn't compare it with itself."""
@@ -208,11 +212,13 @@ class DB:
 
     def voice_examples(self, limit: int = 8, exclude: str = "") -> list[dict]:
         """Published LinkedIn posts the owner rewrote before posting, newest first: the agent's draft and what they
-        actually posted, so the writer learns from the edits themselves."""
-        rows = self.all("select id, post_md, edited_post_md from drafts where status='approved' and edited_post_md is not null"
-                        " and id <> %s order by approved_at desc limit %s", (exclude, limit * 2))
+        actually posted, so the writer learns from the edits themselves. Posts marked as doing poorly with readers
+        are left out: they would teach the writer what didn't work."""
+        rows = self.all("select id, post_md, edited_post_md, feedback from drafts where status='approved' and edited_post_md is not null"
+                        " and id <> %s order by approved_at desc limit %s", (exclude, limit * 4))
         return [{"id": r["id"], "draft": r["post_md"].strip(), "post": r["edited_post_md"].strip()} for r in rows
-                if r["edited_post_md"].strip() and r["edited_post_md"].strip() != r["post_md"].strip()][:limit]
+                if r["edited_post_md"].strip() and r["edited_post_md"].strip() != r["post_md"].strip()
+                and _performance(r) != "poorly"][:limit]
 
     def last_draft_at(self) -> str | None:
         row = self.one("select max(created_at) as t from drafts")

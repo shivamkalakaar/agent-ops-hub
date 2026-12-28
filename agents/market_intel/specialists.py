@@ -278,7 +278,7 @@ def _clean(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text)
 
 
-TARGET_WORDS = (150, 220)
+TARGET_WORDS = (140, 180)  # the posts readers liked most ran 155 and 170 words
 
 
 def saved_examples() -> list[dict]:
@@ -338,8 +338,8 @@ def writer(state, ctx, cfg):
             # 700 words a source in front of it the writer copied whole sentences and picked up stray figures
             f"{drafting.sources_block([{k: v for k, v in x.items() if k != 'body'} for x in state['sources']])}")
     if top := "\n\n---\n\n".join(state.get("top_posts") or []):
-        user += (f"\n\n# {AUTHOR}'s posts that did well with readers (notice how he explains the evidence. "
-                 f"Use the current voice guide for the opening, order and ending)\n{top}")
+        user += (f"\n\n# {AUTHOR}'s posts that did best with readers (the closest thing to a target: match how they open on "
+                 f"the news, use a named person and end on one plain line. Take no facts or phrases from them)\n{top}")
     if recent := "\n\n---\n\n".join(state.get("recent_posts") or []):
         user += (f"\n\n# {AUTHOR}'s last few posts (avoid repeating their topics and wording; "
                  f"keep his usual structure)\n{recent}")
