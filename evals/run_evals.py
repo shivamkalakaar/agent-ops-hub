@@ -1,10 +1,9 @@
 """Prompt regression evals: run the draft workflow (no save) on golden weeks and score the results.
 
-uv run python -m evals.run_evals [--agent market_intel|substack] [--cases 5] [--workers 4] [--update-baseline] [--images]
+uv run python -m evals.run_evals [--full] [--cases 5] [--workers 4] [--update-baseline]
 
 Fails (exit 1) if the mean critic score drops more than TOLERANCE below the baseline,
-or if any final post still breaks a deterministic guardrail. For the Substack agent it also checks
-each run's trajectory: within the step limit, and the fact-checker and final check both ran.
+or if any final post still breaks a deterministic guardrail.
 
 Each eval is one `runs` row (kind 'eval') with one step per case, so the dashboard's /evals page and the run's
 timeline show it live. Cases run concurrently (--workers), each case's own steps in its own block of seq numbers. The row's stats carry the trigger (pr / main / local), PR number, commit, baseline, gate
@@ -34,15 +33,11 @@ from agents.market_intel import graph, specialists
 from evals import reference as ref
 
 HERE = Path(__file__).parent
-BASELINES = {"market_intel": HERE / "baseline.json", "substack": HERE / "baseline.substack.json"}
+BASELINES = {"market_intel": HERE / "baseline.json"}
 LESSONS = (HERE / "lessons.fixture.md").read_text().strip()
 # The owner's rewrites, frozen like the lessons. A reference case never sees the pair built from its own post.
 EXAMPLES = specialists.saved_examples()
 TOLERANCE = 0.3
-# The Substack agent saves its best version even when nothing passes, flagged for the owner, so one flagged post in
-# the 2-case run isn't a regression; two are. LinkedIn is gated by the fixed judge instead (see check()).
-MIN_GUARDRAIL_PASS = {"market_intel": 1.0, "substack": 1 / 2}
-DAYS_PER_SUBSTACK_CASE = 3  # a Wed/Sat post covers 3-4 days of news
 REJECTION_CASES = 1  # the owner's latest rejected LinkedIn draft (with a reason) is rerun as a "don't do this again" case
 # PR set: the agent writes on the stories behind three of Shivam's published posts, and the fixed judge (evals/reference.py)
 # compares it with his. --full adds the golden news days and the rest of the reference cases.
@@ -119,43 +114,6 @@ def run_case(ctx, name: str, items: list[dict], exclude: str | None = None) -> d
             "steps": state["work_steps"], "calls": state["calls"], "read": state.get("sources")}
 
 
-def substack_cases(n: int) -> list[tuple[str, list[dict]]]:
-    """Newest n cases, each the union of DAYS_PER_SUBSTACK_CASE consecutive golden days (no overlap)."""
-    days = sorted((HERE / "golden").glob("*.json"))
-    cases = []
-    while len(days) >= DAYS_PER_SUBSTACK_CASE and len(cases) < n:
-        group, days = days[-DAYS_PER_SUBSTACK_CASE:], days[:-DAYS_PER_SUBSTACK_CASE]
-        seen, items = set(), []
-        for path in group:
-            for i in json.loads(path.read_text())["items"]:
-                if i["url"] not in seen:
-                    seen.add(i["url"])
-                    items.append(i)
-        cases.append((f"{group[0].stem}..{group[-1].stem}", items))
-    return cases
-
-
-def run_substack_case(ctx, name: str, items: list[dict], images: bool) -> dict:
-    from agents.substack import graph as newsroom
-    from agents.substack.roster import MAX_STEPS, PROMPTS, SPECIALISTS
-    from core import settings
-    cfg = settings.from_files(SPECIALISTS, PROMPTS)
-    if not images:
-        cfg["illustrator"] = replace(cfg["illustrator"], enabled=False)  # images cost ~$0.13/post; --images opts in
-    state = newsroom.build().invoke(
-        {"items": items, "musings": [], "recent_titles": [], "slot": name, "learn": False, "lessons": LESSONS},
-        config={"configurable": {"ctx": ctx, "settings": cfg, "persist": False}, "callbacks": ctx.callbacks,
-                "run_name": f"eval.{name}", "recursion_limit": 60})
-    judge, calls = state["judge"], state["calls"]
-    trajectory = [p for ok, p in [(state["work_steps"] <= MAX_STEPS, f"{state['work_steps']} steps > {MAX_STEPS}"),
-                                  (calls.get("fact_checker"), "fact_checker never ran"),
-                                  (calls.get("final_check"), "final_check never ran")] if not ok]
-    scores = {k: v for k, v in judge.items() if k in newsroom.editor.DIMENSIONS}
-    return {"case": name, "mean": judge.get("overall") or 0.0, "scores": scores, "humanizer": judge.get("humanizer") or 1,
-            "violations": judge.get("violations", []) + trajectory, "passed_final": state["final"]["passed"],
-            "steps": state["work_steps"], "calls": calls, "title": state["final"]["title"], "post": state["final"]["body_md"]}
-
-
 def meta() -> dict:
     """Where this eval ran: set by CI (EVAL_TRIGGER, PR_NUMBER) and GitHub's own env vars."""
     return {"trigger": os.environ.get("EVAL_TRIGGER") or "local", "pr": os.environ.get("PR_NUMBER") or None,
@@ -165,7 +123,7 @@ def meta() -> dict:
                        if os.environ.get("GITHUB_RUN_ID") else None)}
 
 
-def summarize(agent: str, results: list[dict]) -> dict:
+def summarize(results: list[dict]) -> dict:
     """Scores over every case; the guardrail gate over the golden days only. Rejection cases (a judge's call on
     whether a rejected problem came back) are reported, not gated, so one strict verdict can't block every merge."""
     golden = [r for r in results if "rejected" not in r] or results
@@ -178,9 +136,6 @@ def summarize(agent: str, results: list[dict]) -> dict:
     if judged_rows := [{"case": r["case"], "judge": r["judge"], "compare": r.get("compare"), "kept": r.get("kept")}
                        for r in results if r.get("judge")]:
         s["judge"] = ref.summarize(judged_rows)
-    if agent == "substack":
-        s |= {"final_pass_rate": round(sum(r["passed_final"] for r in results) / len(results), 3),
-              "mean_steps": round(mean(r["steps"] for r in results), 1)}
     return s
 
 
@@ -218,7 +173,7 @@ def gate(summary: dict, baseline: Path, update: bool, min_guardrail_pass: float 
 
 def comment(agent: str, run_id: str, summary: dict, results: list[dict], reasons: list[str], base: float | None) -> str:
     """Markdown for the PR comment and the Actions job summary."""
-    name = {"market_intel": "LinkedIn agent", "substack": "Substack agent"}[agent]
+    name = {"market_intel": "LinkedIn agent"}.get(agent, agent)
     head = f"### Evals: {name} {'passed' if not reasons else 'failed'}"
     line = (f"Mean **{summary['mean']}**" + (f" (baseline {base}, allowed drop {TOLERANCE})" if base is not None else "")
             + f" · humanizer {summary['humanizer_mean']}/5 · guardrails clean on "
@@ -289,8 +244,8 @@ def run_suite(agent: str, cases: list[tuple[str, Callable]], describe: Callable[
                 db.finish_run(run_id, "failed", trace_url=t.url, error="no golden cases", stats=info)
                 print("no golden cases", file=sys.stderr)
                 return 1
-            summary = summarize(agent, results)
-            reasons, base = check(summary, baseline, MIN_GUARDRAIL_PASS[agent])
+            summary = summarize(results)
+            reasons, base = check(summary, baseline)
             t.score("eval.mean", summary["mean"])
             t.score("eval.humanizer_mean", summary["humanizer_mean"])
             db.finish_run(run_id, "succeeded" if not reasons else "failed", trace_url=t.url,
@@ -302,36 +257,27 @@ def run_suite(agent: str, cases: list[tuple[str, Callable]], describe: Callable[
     (results_dir / f"{agent}.json").write_text(json.dumps({"summary": summary, **info, "results": results}, indent=1))
     (results_dir / f"{agent}.md").write_text(comment(agent, run_id, summary, results, reasons, base))
     print(json.dumps(summary, indent=1))
-    return gate(summary, baseline, update, MIN_GUARDRAIL_PASS[agent])
+    return gate(summary, baseline, update)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--agent", choices=["market_intel", "substack"], default="market_intel")
-    ap.add_argument("--cases", type=int, default=None, help="newest N golden days (LinkedIn: only with --full; Substack default 2)")
-    ap.add_argument("--full", action="store_true", help="LinkedIn: also the golden days and every reference case")
+    ap.add_argument("--cases", type=int, default=None, help="newest N golden days (only with --full)")
+    ap.add_argument("--full", action="store_true", help="also the golden days and every reference case")
     ap.add_argument("--workers", type=int, default=WORKERS, help="cases run at once")
     ap.add_argument("--update-baseline", action="store_true")
-    ap.add_argument("--images", action="store_true", help="substack: keep the illustrator on (adds ~$0.13 per case)")
     args = ap.parse_args()
-    if args.agent == "substack":
-        cases = [(name, lambda ctx, n=name, i=items: run_substack_case(ctx, n, i, args.images))
-                 for name, items in substack_cases(args.cases or 2)]
-        describe = lambda r: (f"{r['case']}: overall {r['mean']}, humanizer {r['humanizer']}/5, {r['steps']} steps, "  # noqa: E731
-                              f"final check {'passed' if r['passed_final'] else 'failed'}: \"{r['title']}\""
-                              + (f". Flags: {'; '.join(r['violations'])}" if r["violations"] else ""))
-    else:
-        refs = [c for c in ref.reference_cases() if (args.full or c["id"] in PR_REFERENCES) and c["id"] not in IN_PROMPTS]
-        frozen_articles(refs)
-        cases = [(f"ref {c['id']}", lambda ctx, c=c: run_reference_case(ctx, c)) for c in refs]
-        if args.full:
-            cases += [(p.stem, lambda ctx, p=p: judged(ctx, run_case(ctx, p.stem, json.loads(p.read_text())["items"]), json.loads(p.read_text())["items"]))
-                      for p in sorted((HERE / "golden").glob("*.json"))[-(args.cases or 5):]]
-        with connect() as db:
-            cases += [(f"rejected {c['id']}", lambda ctx, c=c: run_rejection_case(ctx, c)) for c in rejections(db)]
-        describe = lambda r: (f"{r['case']}: overall {r['mean']}, humanizer {r['humanizer']}/5, {r['chars']} chars, "  # noqa: E731
-                              f"{r['revisions']} rewrites" + (f". Flags: {'; '.join(r['violations'])}" if r["violations"] else ""))
-    return run_suite(args.agent, cases, describe, args.update_baseline, args.workers)
+    refs = [c for c in ref.reference_cases() if (args.full or c["id"] in PR_REFERENCES) and c["id"] not in IN_PROMPTS]
+    frozen_articles(refs)
+    cases = [(f"ref {c['id']}", lambda ctx, c=c: run_reference_case(ctx, c)) for c in refs]
+    if args.full:
+        cases += [(p.stem, lambda ctx, p=p: judged(ctx, run_case(ctx, p.stem, json.loads(p.read_text())["items"]), json.loads(p.read_text())["items"]))
+                  for p in sorted((HERE / "golden").glob("*.json"))[-(args.cases or 5):]]
+    with connect() as db:
+        cases += [(f"rejected {c['id']}", lambda ctx, c=c: run_rejection_case(ctx, c)) for c in rejections(db)]
+    describe = lambda r: (f"{r['case']}: overall {r['mean']}, humanizer {r['humanizer']}/5, {r['chars']} chars, "  # noqa: E731
+                          f"{r['revisions']} rewrites" + (f". Flags: {'; '.join(r['violations'])}" if r["violations"] else ""))
+    return run_suite("market_intel", cases, describe, args.update_baseline, args.workers)
 
 
 if __name__ == "__main__":

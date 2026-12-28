@@ -89,33 +89,7 @@ create table if not exists linkedin_orgs (
 );
 
 -- ---------------------------------------------------------------------------------------------------------
--- Agent #2: Substack newsroom (a supervisor + specialists). See agents/substack/.
-
-create table if not exists substack_drafts (
-  id              text primary key,
-  slot            text not null,              -- run date, e.g. 2026-10-22 (Wed and Sat)
-  seed_draft_id   text references drafts(id), -- the LinkedIn musing this expands, if any
-  brief           jsonb,                      -- research brief: thesis, outline, facts with evidence
-  title           text not null,
-  subtitle        text,
-  body_md         text not null,
-  body_html       text not null,              -- rendered from body_md by agents/substack/render.py (no raw HTML)
-  images          jsonb,                      -- [{kind: cover|inline|chart, url, alt, caption, after_section}]
-  sources         jsonb,
-  judge_scores    jsonb,                      -- editor rubric + humanizer + overall
-  fact_report     jsonb,
-  final_report    jsonb,
-  revisions       integer not null default 0,
-  status          text not null default 'pending',   -- pending | approved | rejected | published
-  edited_title    text,
-  edited_subtitle text,
-  edited_body_md  text,
-  published_url   text,
-  created_at      timestamptz not null,
-  approved_at     timestamptz,
-  run_id          text references runs(id)
-);
-create index if not exists substack_drafts_created_idx on substack_drafts (created_at);
+-- Multi-agent runs: a coordinator + specialists (core/orchestrator.py).
 
 -- One row per supervisor decision and per specialist turn: the live run timeline in the dashboard.
 create table if not exists agent_steps (
@@ -180,9 +154,6 @@ alter table drafts add column if not exists feedback jsonb;  -- {"reasons": [...
 alter table drafts add column if not exists my_take text;  -- the owner's one-line take for a rewrite
 alter table drafts add column if not exists learned_at timestamptz;
 alter table drafts add column if not exists image jsonb;  -- {url, alt, kind: chart|card}: drawn by code, posted with the text  
-alter table substack_drafts add column if not exists feedback jsonb;  
-alter table substack_drafts add column if not exists my_take text;  
-alter table substack_drafts add column if not exists learned_at timestamptz;  
 create table if not exists lessons (
   id         text primary key,
   agent      text not null,

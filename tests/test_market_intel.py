@@ -326,17 +326,17 @@ def test_lessons_merge_and_stay_capped():
             lessons.apply(db, "market_intel", {"add": [{"lesson": f"Another specific lesson {i}.", "from": []} for i in range(5)]}, set())
         rows = lessons.active(db, "market_intel")
         assert len(rows) == lessons.LIMITS["market_intel"]["max_active"] == 8
-        lessons.apply(db, "substack", {"add": [{"lesson": f"Substack lesson {i} is specific.", "from": []} for i in range(5)]}, set())
+        lessons.apply(db, "other_agent", {"add": [{"lesson": f"Default lesson {i} is specific.", "from": []} for i in range(5)]}, set())
         for _ in range(3):
-            lessons.apply(db, "substack", {"add": [{"lesson": f"More substack lesson {i}.", "from": []} for i in range(5)]}, set())
-        assert len(lessons.active(db, "substack")) == lessons.MAX_ACTIVE
+            lessons.apply(db, "other_agent", {"add": [{"lesson": f"More default lesson {i}.", "from": []} for i in range(5)]}, set())
+        assert len(lessons.active(db, "other_agent")) == lessons.MAX_ACTIVE
         top = rows[-1]["id"]
         lessons.apply(db, "market_intel", {"confirm": [top, "nope"], "revise": [{"id": top, "lesson": "A sharper version of it."}]}, set())
         rows = lessons.active(db, "market_intel")
         assert rows[0]["id"] == top and rows[0]["evidence"] == 2 and rows[0]["lesson"] == "A sharper version of it."
         lessons.apply(db, "market_intel", {"retire": [top]}, set())
         assert top not in {r["id"] for r in lessons.active(db, "market_intel")}
-        assert "Substack lesson" in lessons.block(db, "substack", "Shivam")  # no evidence floor for the Substack agent
+        assert "default lesson" in lessons.block(db, "other_agent", "Shivam").lower()  # no evidence floor unless LIMITS sets one
     assert lessons.edit_share("a b c d", None) == 0.0 and 0 < lessons.edit_share("a b c d", "a b x d") < 1
 
 
@@ -701,7 +701,7 @@ def test_rejection_cases_are_reported_not_gated(tmp_path):
     results = [{"case": "2026-10-19", "mean": 4.5, "humanizer": 5, "violations": [], "scores": {"hook": 5}},
                {"case": "rejected x", "mean": 4.1, "humanizer": 4, "violations": ["repeats what was rejected"], "scores": {"hook": 4},
                 "rejected": {"id": "x", "reasons": ["Sounds like AI"], "repeats": True}}]
-    s = run_evals.summarize("market_intel", results)
+    s = run_evals.summarize(results)
     assert s["guardrail_pass_rate"] == 1.0 and s["rejection_repeats"] == 1 and s["golden_cases"] == 1
     assert run_evals.check(s, tmp_path / "none.json") == ([], None)
     assert "repeats a rejected problem: 1 of 1 (reported, not gated)" in run_evals.comment("market_intel", "r", s, results, [], None)
@@ -887,7 +887,7 @@ def test_scout_uses_reader_feedback_and_keeps_a_supported_take_over_a_fresh_reca
     assert out["candidates"][0]["repeat"] >= specialists.SCOUT_REPEAT and out["pick"] == 0
 
 
-def test_no_lesson_may_ask_for_invented_experience_and_dollar_charts_read_right():
+def test_no_lesson_may_ask_for_invented_experience():
     from core import lessons
     from core.db import connect
     with connect() as db:
@@ -895,9 +895,6 @@ def test_no_lesson_may_ask_for_invented_experience_and_dollar_charts_read_right(
             {"lesson": "Convert third-person expert anecdotes into Shivam's first-person experience.", "from": []},
             {"lesson": "Name the company behind each model the first time it appears.", "from": []}]}, set())
         assert [r["lesson"] for r in lessons.active(db, "market_intel")] == ["Name the company behind each model the first time it appears."]
-    from agents.substack.render import chart_png
-    png = chart_png({"kind": "chart", "title": "t", "unit": "$", "series": [{"label": "a", "value": 7.44}, {"label": "b", "value": 27}]})
-    assert png[:4] == b"\x89PNG"
 
 
 def test_readability_flags_spec_soup_and_run_ons_but_not_plain_numbers():

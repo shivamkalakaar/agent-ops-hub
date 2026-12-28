@@ -30,14 +30,14 @@ class RunContext:
     spent: list = field(default_factory=lambda: [0.0])  # USD logged through this context; shared by replace() copies
 
     def log_call(self, **c):
-        """Log an LLM/image call and count its cost toward this context (core/steps.py reads it per step)."""
+        """Log an LLM call and count its cost toward this context (core/steps.py reads it per step)."""
         self.db.log_llm_call(**c)
         self.spent[0] += float(c.get("cost_usd") or 0.0)
 
 
-def allowed(model: str | None, kind: str = "text") -> bool:
+def allowed(model: str | None) -> bool:
     """Dashboard model overrides must be on the allowlist in config/models.yaml."""
-    return bool(model) and model in load_yaml("models.yaml").get("allowed_overrides", {}).get(kind, [])
+    return bool(model) and model in load_yaml("models.yaml").get("allowed_overrides", {}).get("text", [])
 
 
 def _model(tier: str, model: str | None = None):
@@ -69,11 +69,10 @@ def _usage(msg) -> tuple[str | None, int, int, float | None]:
 
 
 def call(ctx: RunContext, tier: str, node: str, system: str, user: str, *,
-         model: str | None = None, images: list[str] | None = None) -> str:
-    """`model`: an allowlisted override for this call. `images`: data or https URLs sent with the user message."""
+         model: str | None = None) -> str:
+    """`model`: an allowlisted override for this call."""
     budget.check(ctx.db)
-    content = [{"type": "text", "text": user}, *({"type": "image_url", "image_url": {"url": u}} for u in images)] if images else user
-    messages = [SystemMessage(system), HumanMessage(content)]
+    messages = [SystemMessage(system), HumanMessage(user)]
     start = time.monotonic()
     log = {"run_id": ctx.run_id, "node": node, "tier": tier}
     if os.environ.get("LLM_MODE") == "fake":

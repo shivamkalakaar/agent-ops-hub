@@ -18,17 +18,12 @@ class Specialist:
     name: str
     role: str
     description: str
-    tier: str                  # text tier from config/models.yaml, or "image" for image generation
+    tier: str                  # model tier from config/models.yaml
     max_calls: int
     required: bool = False
 
-    @property
-    def kind(self) -> str:
-        return "image" if self.tier == "image" else "text"
-
     def default_model(self) -> str:
-        cfg = load_yaml("models.yaml")
-        return cfg["image"]["primary"] if self.kind == "image" else cfg["tiers"][self.tier]["primary"]
+        return load_yaml("models.yaml")["tiers"][self.tier]["primary"]
 
 
 @dataclass(frozen=True)
@@ -53,9 +48,9 @@ def _file(prompts: Path, name: str) -> str:
 
 def load(db, agent: str, specialists: list[Specialist], prompts: Path) -> dict[str, Resolved]:
     """Sync the registry, seed prompt v1 from the repo files, then apply the owner's overrides."""
-    allowed_models = load_yaml("models.yaml").get("allowed_overrides", {})
+    allowed_models = load_yaml("models.yaml").get("allowed_overrides", {}).get("text", [])
     db.sync_registry(agent, [{"specialist": s.name, "role": s.role, "description": s.description,
-                              "default_model": s.default_model(), "allowed_models": allowed_models.get(s.kind, []),
+                              "default_model": s.default_model(), "allowed_models": allowed_models,
                               "required": s.required, "default_max_calls": s.max_calls} for s in specialists])
     overrides = db.agent_settings(agent)
     out = {}
@@ -72,7 +67,7 @@ def load(db, agent: str, specialists: list[Specialist], prompts: Path) -> dict[s
         cap = o.get("max_calls")
         out[s.name] = Resolved(
             enabled=True if s.required else bool(o.get("enabled", True)),
-            model=o.get("model") if allowed(o.get("model"), s.kind) else None,
+            model=o.get("model") if allowed(o.get("model")) else None,
             max_calls=max(1, min(int(cap), MAX_CALLS_CEILING)) if isinstance(cap, int) else s.max_calls,
             prompt=body, prompt_version=version, tier=s.tier)
     return out

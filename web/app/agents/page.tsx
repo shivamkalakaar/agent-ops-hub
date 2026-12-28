@@ -11,16 +11,13 @@ import { Learning } from "@/components/Learning";
 import { useRunSteps } from "@/lib/useRunSteps";
 
 type StepStat = Pick<AgentStep, "agent" | "specialist" | "kind" | "status" | "cost_usd" | "latency_ms" | "run_id">;
-type AgentId = "market_intel" | "substack";
+type AgentId = "market_intel";
 
 const AGENTS: { agent: AgentId; name: string; workflow: string; action: string; blurb: string; input: { title: string; sub: string };
   drafts: string }[] = [
   { agent: "market_intel", name: "LinkedIn agent", workflow: "weekly.yml", action: "Write a draft now", drafts: "drafts",
     blurb: "Sun, Tue and Thu mornings it writes one short post from your AI Stack Brief and RSS stories, ready for a Mon, Wed or Fri morning. It skips while 2 drafts are waiting for you.",
     input: { title: "Stories", sub: "AI Stack Brief and RSS, scored each morning" } },
-  { agent: "substack", name: "Substack agent", workflow: "substack.yml", action: "Write a post now", drafts: "substack_drafts",
-    blurb: "Wednesdays and Saturdays it writes one 800–1,200 word post with images, from the week's stories and your published LinkedIn posts.",
-    input: { title: "Stories and posts", sub: "AI Stack Brief, RSS, your published LinkedIn posts" } },
 ];
 
 export default function Agents() {
@@ -70,7 +67,7 @@ export default function Agents() {
     <div className="space-y-12">
       <div className="space-y-3">
         <PageTitle title="Agents">
-          Both writing agents, the specialists inside each one, and what they&apos;ve learned from your feedback. Numbers cover the last 30 days.
+          The LinkedIn agent, the specialists inside it, and what it has learned from your feedback. Numbers cover the last 30 days.
         </PageTitle>
         <div className="flex flex-wrap gap-4 text-sm">
           {[...AGENTS, { agent: "ai_brief", name: "AI Stack Brief" }].map((a) => <a key={a.agent} href={`#${a.agent}`} className="text-ink-2 underline underline-offset-4 hover:text-ink">{a.name}</a>)}
@@ -114,7 +111,7 @@ export default function Agents() {
 
       <section id="ai_brief" className="scroll-mt-6 space-y-4">
         <AgentHeader name="AI Stack Brief" runs={runs.filter((r) => r.agent === "ai_brief")}
-          blurb="Runs on your Mac every morning: reads 20 feeds, researches and writes the brief, sends its stories to both writing agents, and emails it at 10:00. When sending needs your approval, type /brief in Claude Code." />
+          blurb="Runs on your Mac every morning: reads about 40 feeds, researches and writes the brief, sends its stories to the LinkedIn agent, and emails it to you." />
       </section>
     </div>
   );

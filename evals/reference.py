@@ -21,7 +21,9 @@ HERE = Path(__file__).parent
 CASES = HERE / "reference"
 JUDGE_MODEL = "deepseek/deepseek-v4.1-flash"  # pinned, not the judge tier's primary; a different family from the GLM writer
 DIMENSIONS = ("plain", "logic", "one_idea", "hook", "grounded", "human")
-KINDS = {"linkedin": "short LinkedIn post", "substack": "Substack essay"}
+KINDS = {"linkedin": "short LinkedIn post"}
+# The "substack" entry is unused (that agent is gone). It stays because version() hashes LIMITS: without it the judge would
+# count as a new version and today's LinkedIn baseline could no longer be compared.
 LIMITS = {"linkedin": {"chars": 1400, "words": (60, 230), "hashtags": 4}, "substack": {"chars": 12000, "words": (500, 1800), "hashtags": 0}}
 # The LinkedIn posts that were edited and published, picked for clear edits on different topics (see export()).
 PICKS = {"4a50be497600": "inference: same open weights, different provider, 15-point gap (edited, performed well)",

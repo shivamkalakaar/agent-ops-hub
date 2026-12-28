@@ -7,7 +7,6 @@ import { when } from "@/lib/format";
 import { Card, NotConfigured, Status } from "@/components/ui";
 import { SERIES, withSeries } from "@/lib/linkedin";
 import { SignIn, useSession } from "@/components/auth";
-import { SubstackQueue } from "@/components/SubstackQueue";
 import { RejectButton, TakeBox, type Feedback } from "@/components/Feedback";
 import { EditScore, type EditCheck } from "@/components/EditScore";
 import { PER_WEEK, PLAN, nextSlots, postedAt, slotLabel, slotText, spacingWarning } from "@/lib/cadence";
@@ -21,19 +20,10 @@ const MAX_CHARS = 1500;
 
 export default function Queue() {
   const { session } = useSession();
-  const [tab, setTab] = useState<"linkedin" | "substack">("linkedin");
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [msg, setMsg] = useState("");
   const [li, setLi] = useState<{ connected: boolean; name?: string; daysLeft?: number } | null>(null);
   const [approved, setApproved] = useState<Posted[]>([]);  // for spacing: recent posts and approved ones still to post
-
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("tab") === "substack") setTab("substack");
-  }, []);
-  const pickTab = (t: "linkedin" | "substack") => {
-    setTab(t);
-    window.history.replaceState(null, "", t === "substack" ? "/queue?tab=substack" : "/queue");
-  };
 
   const load = useCallback(async () => {
     const [{ data, error }, recent] = await Promise.all([
@@ -75,16 +65,6 @@ export default function Queue() {
     setMsg(res.ok ? "Started. The new draft appears here in about 3 minutes." : `Failed: ${(await res.json()).error}`);
   };
 
-  const expand = async (draftId: string) => {
-    setMsg("Starting the Substack agent on this post…");
-    const res = await fetch("/api/regenerate", {
-      method: "POST", headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ workflow: "substack.yml", seed_draft_id: draftId }),
-    });
-    setMsg(res.ok ? "Started. The Substack draft appears in the Substack tab in about 5 minutes; the Agents page shows each step."
-      : `Failed: ${(await res.json()).error}`);
-  };
-
   const connectLinkedIn = async () => {
     const res = await fetch("/api/linkedin/start", { method: "POST", headers: { Authorization: `Bearer ${session.access_token}` } });
     const body = await res.json();
@@ -95,19 +75,10 @@ export default function Queue() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-semibold">Approval queue</h1>
-        <div role="tablist" className="flex rounded-lg border border-line p-0.5 text-sm">
-          {(["linkedin", "substack"] as const).map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => pickTab(t)}
-              className={`rounded-md px-3 py-1 ${tab === t ? "bg-card font-medium shadow-sm" : "text-ink-2"}`}>
-              {t === "linkedin" ? "LinkedIn" : "Substack"}
-            </button>
-          ))}
-        </div>
-        {tab === "linkedin" && <button onClick={regenerate} className="ml-auto rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-card">Generate a new draft</button>}
+        <button onClick={regenerate} className="ml-auto rounded-lg border border-line px-3 py-1.5 text-sm hover:bg-card">Generate a new draft</button>
         <button onClick={() => supabase.auth.signOut()} className="text-sm text-ink-2 hover:underline">Sign out</button>
       </div>
-      {tab === "substack" && <SubstackQueue token={session.access_token} />}
-      {tab === "linkedin" && li && (
+      {li && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line px-4 py-2 text-sm">
           {li.connected ? (
             <span><span className="text-ink">✓</span> LinkedIn connected as <b>{li.name}</b>
@@ -118,21 +89,21 @@ export default function Queue() {
           </button>
         </div>
       )}
-      {tab === "linkedin" && <Cadence posted={posted} next={slots[0]} warning={warning} now={now} />}
-      {tab === "linkedin" && <NotesBox token={session.access_token} onSaved={load} />}
+      <Cadence posted={posted} next={slots[0]} warning={warning} now={now} />
+      <NotesBox token={session.access_token} onSaved={load} />
       {msg && <p className="text-sm text-ink-2">{msg}</p>}
-      {tab === "linkedin" && drafts.length === 0 && <Card><p className="text-ink-2">No drafts yet. New ones arrive Sun, Tue and Thu mornings (skipped while 2 are waiting).</p></Card>}
-      {tab === "linkedin" && drafts.map((d) => d.status === "drafting" || d.status === "notes_failed"
+      {drafts.length === 0 && <Card><p className="text-ink-2">No drafts yet. New ones arrive Sun, Tue and Thu mornings (skipped while 2 are waiting).</p></Card>}
+      {drafts.map((d) => d.status === "drafting" || d.status === "notes_failed"
         ? <DraftingCard key={d.id} draft={d} onChange={load} token={session.access_token} />
         : <DraftCard key={d.id} draft={d} onChange={load} token={session.access_token} canPublish={!!li?.connected}
-          nextSeries={Math.max(0, ...drafts.map((x) => x.series_no ?? 0)) + 1} onExpand={expand}
+          nextSeries={Math.max(0, ...drafts.map((x) => x.series_no ?? 0)) + 1}
           timing={{ slot: slotFor[d.id] ?? slots[0], warning, now }} />)}
     </div>
   );
 }
 
-function DraftCard({ draft, onChange, token, canPublish, nextSeries, onExpand, timing }:
-  { draft: Draft; onChange: () => void; token: string; canPublish: boolean; nextSeries: number; onExpand: (id: string) => void; timing: Timing }) {
+function DraftCard({ draft, onChange, token, canPublish, nextSeries, timing }:
+  { draft: Draft; onChange: () => void; token: string; canPublish: boolean; nextSeries: number; timing: Timing }) {
   const postNow = !!timing.slot && slotText(timing.slot, timing.now) === "now";
   const [pubMsg, setPubMsg] = useState("");
   const [text, setText] = useState(draft.edited_post_md ?? draft.post_md);
@@ -301,8 +272,6 @@ function DraftCard({ draft, onChange, token, canPublish, nextSeries, onExpand, t
                   </>
                 )}
                 {draft.onepager_html && <button onClick={() => navigator.clipboard.writeText(`Sources and the full breakdown: ${onepagerUrl}`)} className="rounded-lg border border-line px-4 py-2 text-sm">Copy first comment</button>}
-                <button onClick={() => window.confirm("Write a Substack post that expands this one? It takes about 5 minutes and costs about $0.25.") && onExpand(draft.id)}
-                  className="rounded-lg border border-line px-4 py-2 text-sm">Expand to Substack</button>
                 {(unscored || scoring) && (
                   <button disabled={busy || scoring} onClick={() => scoreEdit(false)} title="About a minute · about $0.02"
                     className="rounded-lg border border-line px-4 py-2 text-sm disabled:opacity-50">

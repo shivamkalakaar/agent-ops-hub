@@ -236,16 +236,6 @@ class DB:
         rows = self.all("select angle from drafts order by created_at desc limit %s", (limit,))
         return [r["angle"].get("format", "") for r in rows if isinstance(r["angle"], dict) and r["angle"].get("format")]
 
-    def search_items(self, terms: list[str], since_iso: str, limit: int = 8) -> list[dict]:
-        """Recent items whose title or summary mentions any of the terms (research follow-ups; no paid web search)."""
-        terms = [t.strip().lower() for t in terms if t.strip()][:6]
-        if not terms:
-            return []
-        cond = " or ".join(["lower(title) like %s or lower(coalesce(summary,'')) like %s"] * len(terms))
-        params = [p for t in terms for p in (f"%{t}%", f"%{t}%")]
-        return self.all(f"select * from items where published_at >= %s and ({cond})"
-                        " order by importance desc nulls last, published_at desc limit %s", (since_iso, *params, limit))
-
     # --- agent steps (live timeline) -------------------------------------------
     def _insert_id(self, sql: str, params) -> int:
         with self.lock:
@@ -285,64 +275,6 @@ class DB:
 
     def prompt_version(self, version_id: str) -> dict | None:
         return self.one("select * from prompt_versions where id=%s", (version_id,))
-
-    # --- substack drafts ---------------------------------------------------------
-    def insert_substack_draft(self, d: dict, run_id: str) -> str:
-        draft_id = new_id()
-        self.execute(
-            "insert into substack_drafts (id, slot, seed_draft_id, brief, title, subtitle, body_md, body_html, images, sources,"
-            " judge_scores, fact_report, final_report, revisions, status, created_at, run_id)"
-            " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending',%s,%s)",
-            (draft_id, d["slot"], d.get("seed_draft_id"), self.json(d["brief"]), d["title"], d.get("subtitle"), d["body_md"],
-             d["body_html"], self.json(d["images"]), self.json(d["sources"]), self.json(d["judge_scores"]),
-             self.json(d["fact_report"]), self.json(d["final_report"]), d["revisions"], now(), run_id))
-        return draft_id
-
-    def substack_draft(self, draft_id: str) -> dict | None:
-        return self.one("select * from substack_drafts where id=%s", (draft_id,))
-
-    def update_substack_draft(self, draft_id: str, d: dict):
-        """A revision replaces the post in place; the owner's earlier edits are folded in, so they're cleared."""
-        self.execute(
-            "update substack_drafts set title=%s, subtitle=%s, body_md=%s, body_html=%s, judge_scores=%s, fact_report=%s,"
-            " final_report=%s, revisions=revisions+%s, status='pending', edited_title=null, edited_subtitle=null,"
-            " edited_body_md=null, approved_at=null where id=%s",
-            (d["title"], d["subtitle"], d["body_md"], d["body_html"], self.json(d["judge_scores"]), self.json(d["fact_report"]),
-             self.json(d["final_report"]), d["rewrites"], draft_id))
-
-    def item_summary(self, url: str) -> str | None:
-        row = self.one("select summary from items where url=%s", (url,))
-        return row["summary"] if row else None
-
-    def last_substack_at(self) -> str | None:
-        row = self.one("select max(created_at) as t from substack_drafts")
-        return str(row["t"]) if row and row["t"] else None
-
-    def used_substack_urls(self, limit: int = 20) -> set[str]:
-        """Source URLs of recent Substack drafts in any status, so a story isn't written up twice."""
-        rows = self.all("select sources from substack_drafts order by created_at desc limit %s", (limit,))
-        return {s["url"] for r in rows if isinstance(r["sources"], list) for s in r["sources"]}
-
-    def recent_substack_angles(self, limit: int = 6) -> list[str]:
-        rows = self.all("select title from substack_drafts order by created_at desc limit %s", (limit,))
-        return [r["title"] for r in rows]
-
-    def approved_substack_posts(self, limit: int = 2) -> list[str]:
-        rows = self.all("select coalesce(edited_body_md, body_md) as body from substack_drafts where status in ('approved','published')"
-                        " order by approved_at desc limit %s", (limit,))
-        return [r["body"] for r in rows]
-
-    def published_musings(self, since_iso: str, limit: int = 6) -> list[dict]:
-        """Approved LinkedIn musings (with the owner's edits) that no Substack draft has expanded yet."""
-        return self.all(
-            "select d.id, d.week, d.angle, coalesce(d.edited_post_md, d.post_md) as post, d.sources, d.series_no from drafts d"
-            " where d.status='approved' and coalesce(d.published_at, d.approved_at) >= %s"
-            " and not exists (select 1 from substack_drafts s where s.seed_draft_id = d.id)"
-            " order by coalesce(d.published_at, d.approved_at) desc limit %s", (since_iso, limit))
-
-    def musing(self, draft_id: str) -> dict | None:
-        return self.one("select id, week, angle, coalesce(edited_post_md, post_md) as post, sources, series_no from drafts"
-                        " where id=%s", (draft_id,))
 
 
 @contextmanager

@@ -11,8 +11,6 @@ type Decision = { id: string; status: string; created_at: string; share: number;
 const SOURCES = {
   market_intel: { table: "drafts", cols: "id,status,created_at,post_md,edited_post_md,feedback",
     text: (d: Record<string, string>) => [d.post_md, d.edited_post_md] as const },
-  substack: { table: "substack_drafts", cols: "id,status,created_at,body_md,edited_body_md,feedback",
-    text: (d: Record<string, string>) => [d.body_md, d.edited_body_md] as const },
 };
 
 /** Share of the draft's words the owner changed (0 = approved as written), from a word-level LCS. */
@@ -28,7 +26,7 @@ function editShare(a: string, b: string | null): number {
   return 1 - (2 * prev[y.length]) / (x.length + y.length);
 }
 
-export function Learning({ agent, canEdit }: { agent: "market_intel" | "substack"; canEdit: boolean }) {
+export function Learning({ agent, canEdit }: { agent: "market_intel"; canEdit: boolean }) {
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [decisions, setDecisions] = useState<Decision[] | null>(null);
 
