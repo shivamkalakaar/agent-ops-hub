@@ -254,6 +254,26 @@ def test_writer_sees_the_owners_rewrites_as_pairs_rotated_by_seed():
     assert "none yet" in specialists.pairs([], "x")
 
 
+def test_claims_about_what_most_teams_do_need_a_source():
+    flagged = lambda post, src: any("no source says" in v for v in graph.guardrail_violations(post, set(), src))  # noqa: E731
+    post = "Muse waited seven months to launch. Most AI teams would have shipped the prototype."
+    assert flagged(post, "Muse waited seven months to launch.")
+    assert not flagged(post, "Most AI teams would have shipped, she said. Muse waited seven months to launch.")
+    assert not flagged("Most of us can't retrain a model.", "A model was retrained.")
+    assert not flagged("That's a bigger swing than most people expect.", "A 15-point swing.")
+
+
+def test_voice_examples_skip_posts_that_did_poorly_with_readers():
+    from core.db import connect
+    with connect() as db:
+        for did, performance in (("aaa", "poorly"), ("bbb", "average"), ("ccc", None)):
+            db.execute("insert into drafts (id, week, angle, post_md, edited_post_md, onepager_html, sources, judge_scores, revisions,"
+                       " status, created_at, approved_at, feedback) values (%s,%s,%s,%s,%s,'',%s,%s,0,'approved',%s,%s,%s)",
+                       (did, did, db.json({}), "the agent's draft", f"his edit {did}", db.json([]), db.json({}), NOW, NOW,
+                        db.json({"performance": performance}) if performance else None))
+        assert {e["id"] for e in db.voice_examples()} == {"bbb", "ccc"}
+
+
 def test_voice_examples_reach_editor_and_respect_an_explicit_empty_eval_set(monkeypatch):
     from agents.market_intel import specialists
     from core import settings
@@ -744,7 +764,7 @@ def test_posts_that_did_well_teach_the_most_and_guide_the_writer():
     llm.FAKE_RESPONSES["scout"] = lambda m: (scout_prompts.append(m[0].content), scout(m))[1]
     llm.FAKE_RESPONSES["learn"] = lambda m: json.dumps({"add": [], "confirm": [], "revise": [], "retire": []})
     assert cli.run("draft") == 0
-    assert "posts that did well with readers" in prompts[0] and d["post_md"][:40] in prompts[0]
+    assert "posts that did best with readers" in prompts[0] and d["post_md"][:40] in prompts[0]
     assert d["post_md"] in scout_prompts[0]
 
 

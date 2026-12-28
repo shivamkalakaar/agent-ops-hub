@@ -37,7 +37,7 @@ MAX_SENTENCE_WORDS = 40
 KNOWN_CODES = {"AI", "AGI", "API", "APIS", "GPU", "GPUS", "CPU", "LLM", "LLMS", "CEO", "CTO", "CFO", "US", "USA", "UK", "EU",
                "IPO", "AMD", "IBM", "MIT", "UIUC", "GPT", "CNN", "ARR", "SAAS", "IT", "OK", "AWS", "TV", "PC", "NVIDIA", "GB", "TB", "MB",
                "GW", "MW", "KW", "USD", "Q1", "Q2", "Q3", "Q4", "H1", "H2"}
-WORDS = (60, 240)  # guardrail band; the prompt targets 150–220 (his eight-step structure)
+WORDS = (60, 240)  # guardrail band; each structure sets its own target (prompts/formats.md, mostly 140-180)
 # Moves the agent kept reusing until every post had the same shape. Any of them sends a draft back for a rewrite.
 TEMPLATE_MOVES = [
     (r"\bnext time (?:a|your) vendor\b", "the \"next time a vendor pitches you\" closer"),
@@ -53,6 +53,10 @@ TEMPLATE_MOVES = [
     (r"\b(?:most|many|every|all|the) [\w ]{0,30}\bI (?:see|talk to|work with|know|meet|advise)\b",
      "claims first-hand experience the author never gave (\"most teams I talk to\"); cut it or attribute it"),
 ]
+# What a crowd does or thinks, said as fact. The writer kept adding it ("most teams would have shipped") after the prompt
+# told it not to, so it's checked here: it passes only when the sources say it too. ("More than most people expect" is fine.)
+CROWD = re.compile(r"\b(?:most|every|all) (?:\w+ )?(?:teams?|coverage|companies|founders|builders|labs|vendors)\b"
+                   r"(?! of (?:us|the))", re.I)
 DAY = timedelta(hours=24)  # a post is about today's news: only stories from the last 24 hours
 USED_DAYS = 21  # don't reuse a story that a draft from the last 3 weeks was built on
 
@@ -227,6 +231,8 @@ def guardrail_violations(post: str, source_urls: set[str], sources_text: str | N
     for pattern, name in TEMPLATE_MOVES:
         if re.search(pattern, post, flags=re.I):
             v.append(f"template move: {name}; say it a different way or drop it")
+    if sources_text and (crowd := [m for m in CROWD.findall(post) if m.lower() not in sources_text.lower()]):
+        v.append(f"says what \"{crowd[0]}\" do or think, which no source says; cut it or attribute it")
     v += novelty.check(post, recent)
     if copy_from := (sources_text if copy_text is None else copy_text):
         v += [f"copies a source's words without quoting them (\"{c[:80]}…\"); say it your own way or quote it"
