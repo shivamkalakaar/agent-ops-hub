@@ -67,4 +67,4 @@ export async function openRouterUsage(): Promise<OpenRouterUsage | null> {
 }
 
 export const sum = (rows: SpendRow[]) => rows.reduce((s, r) => s + r.cost_usd, 0);
-export const AGENT_NAME: Record<string, string> = { market_intel: "LinkedIn", substack: "Substack", ai_brief: "AI Stack Brief" };
+export const AGENT_NAME: Record<string, string> = { market_intel: "LinkedIn", ai_brief: "AI Stack Brief" };

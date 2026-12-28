@@ -26,10 +26,6 @@ prompt = drafting.prompt_loader(Path(__file__).parent / "prompts")
 # Per agent: the drafts table and how to read one draft's text, the owner's final text and the headline.
 TABLES = {
     "market_intel": ("drafts", lambda d: d["post_md"], lambda d: d.get("edited_post_md"), lambda d: ""),
-    "substack": ("substack_drafts",
-                 lambda d: f"# {d['title']}\n\n{d['body_md']}",
-                 lambda d: (f"# {d.get('edited_title') or d['title']}\n\n{d['edited_body_md']}" if d.get("edited_body_md") else None),
-                 lambda d: d["title"]),
 }
 
 
@@ -85,8 +81,7 @@ def learn(db, ctx, agent: str, author: str) -> dict:
         known = active(db, agent)
         user = (f"# Current lessons\n{json.dumps(known, ensure_ascii=False) if known else '(none yet)'}\n\n"
                 f"# New decisions by {author}\n{json.dumps(evs, ensure_ascii=False, indent=1)}")
-        ops = llm.call_json(ctx, "judge", "learn", prompt("learn", AUTHOR=author,
-                                                          KIND="LinkedIn posts" if agent == "market_intel" else "Substack posts"), user)
+        ops = llm.call_json(ctx, "judge", "learn", prompt("learn", AUTHOR=author, KIND="LinkedIn posts"), user)
         stats = apply(db, agent, ops, {e["draft_id"] for e in evs},
                       strong={e["draft_id"] for e in evs if e.get("performance") == "did well with readers"})
         table = TABLES[agent][0]

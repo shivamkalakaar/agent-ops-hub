@@ -17,7 +17,7 @@ class Step:
 
 @contextmanager
 def step(ctx: RunContext, agent: str, specialist: str, kind: str, seq: int, reason: str | None = None):
-    """with step(ctx, "substack", "editor", "work", n) as s: ...; s.summary = "..."; s.output = {...}"""
+    """with step(ctx, "market_intel", "editor", "work", n) as s: ...; s.summary = "..."; s.output = {...}"""
     db, s = ctx.db, Step()
     step_id = db.start_step(ctx.run_id, seq + ctx.seq_offset, agent, specialist, kind, reason)
     before, start = ctx.spent[0], time.monotonic()

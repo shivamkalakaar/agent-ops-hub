@@ -9,7 +9,7 @@ import { usd, when } from "@/lib/format";
 import { Card, NotConfigured, Status } from "@/components/ui";
 
 const REPO = "https://github.com/shivamkalakaar/agent-ops-hub";
-const AGENT_NAME: Record<string, string> = { market_intel: "LinkedIn", substack: "Substack" };
+const AGENT_NAME: Record<string, string> = { market_intel: "LinkedIn" };
 
 type EvalStats = {
   mean?: number; humanizer_mean?: number; guardrail_pass_rate?: number; cases?: number; baseline?: number | null;
@@ -19,10 +19,9 @@ type EvalStats = {
 
 export default function Evals() {
   const [runs, setRuns] = useState<Run[] | null>(null);
-  const [agent, setAgent] = useState<"all" | "market_intel" | "substack">("all");
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from("runs").select("*").eq("kind", "eval").order("started_at", { ascending: false }).limit(60);
+    const { data } = await supabase.from("runs").select("*").eq("kind", "eval").eq("agent", "market_intel").order("started_at", { ascending: false }).limit(60);
     setRuns((data ?? []) as Run[]);
   }, []);
   useEffect(() => {
@@ -33,7 +32,6 @@ export default function Evals() {
   }, [load]);
 
   if (!configured) return <NotConfigured />;
-  const shown = (runs ?? []).filter((r) => agent === "all" || r.agent === agent);
 
   return (
     <div className="space-y-6">
@@ -44,22 +42,11 @@ export default function Evals() {
           or a post breaks a guardrail.</p>
       </div>
 
-      <div role="tablist" className="flex w-fit rounded-lg border border-line p-0.5 text-sm">
-        {(["all", "market_intel", "substack"] as const).map((a) => (
-          <button key={a} role="tab" aria-selected={agent === a} onClick={() => setAgent(a)}
-            className={`rounded-md px-3 py-1 ${agent === a ? "bg-card font-medium shadow-sm" : "text-ink-2"}`}>
-            {a === "all" ? "Both" : AGENT_NAME[a]}
-          </button>
-        ))}
-      </div>
-
-      {(agent === "all" ? ["market_intel", "substack"] : [agent]).map((a) => (
-        <Trend key={a} agent={a} runs={(runs ?? []).filter((r) => r.agent === a)} />
-      ))}
+      <Trend agent="market_intel" runs={runs ?? []} />
 
       <Card>
         <h2 className="font-semibold">Runs</h2>
-        {runs === null ? <p className="mt-3 text-sm text-ink-2">Loading…</p> : shown.length === 0 ? (
+        {runs === null ? <p className="mt-3 text-sm text-ink-2">Loading…</p> : runs.length === 0 ? (
           <p className="mt-3 text-sm text-ink-2">No eval runs yet. They start when a PR changes an agent&apos;s prompts or code.</p>
         ) : (
           <div className="mt-3 overflow-x-auto">
@@ -73,7 +60,7 @@ export default function Evals() {
                 </tr>
               </thead>
               <tbody className="num">
-                {shown.map((r) => {
+                {runs.map((r) => {
                   const s = (r.stats ?? {}) as EvalStats;
                   const running = r.status === "running";
                   return (

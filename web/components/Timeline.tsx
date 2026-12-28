@@ -9,12 +9,11 @@ import { Card } from "@/components/ui";
 
 const ROLE: Record<string, string> = {
   supervisor: "Coordinator", research: "Research", researcher: "Researcher", scout: "Scout", writer: "Writer", editor: "Editor",
-  fact_checker: "Fact-checker", illustrator: "Illustrator", final_check: "Final check", onepager: "One-pager", eval_case: "Eval case",
+  fact_checker: "Fact-checker", final_check: "Final check", onepager: "One-pager", eval_case: "Eval case",
   fetch_feeds: "Fetch feeds", push_to_hub: "Send stories to the hub", send: "Email", inbox: "Read inbox",
 };
 const INPUT: Record<string, { title: string; sub: string }> = {
   market_intel: { title: "Stories", sub: "AI Stack Brief and RSS" },
-  substack: { title: "Stories and posts", sub: "AI Stack Brief, RSS, your LinkedIn posts" },
 };
 
 /** Live run timeline: the team diagram on top (multi-agent runs), then every coordinator decision and specialist turn. */
